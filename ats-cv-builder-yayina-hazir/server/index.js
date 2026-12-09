@@ -15,8 +15,11 @@ const clean = (value, max = 4000) =>
   String(value ?? "").trim().slice(0, max);
 
 const dateRange = (start, end) =>
-  [clean(start, 40), clean(end, 40)].filter(Boolean).join(" – ");
+  [clean(start, 40), clean(end, 40)]
+    .filter(Boolean)
+    .join(" – ");
 
+// Varsayılan yazı boyutları
 const defaults = {
   name: 26,
   headline: 15,
@@ -26,6 +29,7 @@ const defaults = {
   contact: 9,
 };
 
+// Yazı boyutlarını güvenli aralıkta tut
 const getFontSizes = (input = {}) => {
   const result = {};
 
@@ -54,6 +58,7 @@ app.post("/api/cv/pdf", (req, res) => {
         .replace(/^-|-$/g, "") || "resume";
 
     res.setHeader("Content-Type", "application/pdf");
+
     res.setHeader(
       "Content-Disposition",
       `attachment; filename="cv-${safeFileName}.pdf"`
@@ -78,6 +83,7 @@ app.post("/api/cv/pdf", (req, res) => {
 
     const width = 483;
 
+    // Türkçe karakter destekli fontlar
     doc.registerFont(
       "CV-Regular",
       path.join(__dirname, "fonts", "DejaVuSans.ttf")
@@ -88,8 +94,10 @@ app.post("/api/cv/pdf", (req, res) => {
       path.join(__dirname, "fonts", "DejaVuSans-Bold.ttf")
     );
 
+    // Genel yazı fonksiyonu
     const line = (text, opts = {}) => {
       const value = clean(text);
+
       if (!value) return;
 
       const size = sizes[opts.kind || "body"];
@@ -108,6 +116,7 @@ app.post("/api/cv/pdf", (req, res) => {
       }
     };
 
+    // Bölüm başlıkları
     const section = (title) => {
       doc.moveDown(0.55);
 
@@ -129,7 +138,7 @@ app.post("/api/cv/pdf", (req, res) => {
       doc.moveDown(0.55);
     };
 
-    // Kişisel bilgiler
+    // KİŞİSEL BİLGİLER
     doc
       .font("CV-Bold")
       .fontSize(sizes.name)
@@ -156,7 +165,7 @@ app.post("/api/cv/pdf", (req, res) => {
       after: 0.3,
     });
 
-    // Öğrenci profili
+    // ÖĞRENCİ PROFİLİ
     if (cv.mode === "student") {
       const st = cv.student || {};
 
@@ -187,7 +196,7 @@ app.post("/api/cv/pdf", (req, res) => {
       line(personal.summary);
     }
 
-    // İş deneyimi
+    // İŞ DENEYİMİ
     if (
       Array.isArray(cv.experience) &&
       cv.experience.some((x) => x.role || x.company)
@@ -197,21 +206,28 @@ app.post("/api/cv/pdf", (req, res) => {
       cv.experience.forEach((x) => {
         line(
           clean(x.role) + (x.company ? ` — ${clean(x.company)}` : ""),
-          { kind: "item", bold: true, gap: false }
+          {
+            kind: "item",
+            bold: true,
+            gap: false,
+          }
         );
 
         line(
           [clean(x.location), dateRange(x.start, x.end)]
             .filter(Boolean)
             .join(" | "),
-          { kind: "contact", after: 0.2 }
+          {
+            kind: "contact",
+            after: 0.2,
+          }
         );
 
         line(x.description);
       });
     }
 
-    // Eğitim
+    // EĞİTİM
     if (
       Array.isArray(cv.education) &&
       cv.education.some((x) => x.school || x.degree)
@@ -221,19 +237,25 @@ app.post("/api/cv/pdf", (req, res) => {
       cv.education.forEach((x) => {
         line(
           clean(x.degree) + (x.school ? ` — ${clean(x.school)}` : ""),
-          { kind: "item", bold: true, gap: false }
+          {
+            kind: "item",
+            bold: true,
+            gap: false,
+          }
         );
 
         line(
           [clean(x.location), dateRange(x.start, x.end)]
             .filter(Boolean)
             .join(" | "),
-          { kind: "contact" }
+          {
+            kind: "contact",
+          }
         );
       });
     }
 
-    // Projeler
+    // PROJELER
     if (
       Array.isArray(cv.projects) &&
       cv.projects.some((x) => x.name || x.description)
@@ -251,14 +273,17 @@ app.post("/api/cv/pdf", (req, res) => {
           [clean(x.role), clean(x.date)]
             .filter(Boolean)
             .join(" | "),
-          { kind: "contact", after: 0.2 }
+          {
+            kind: "contact",
+            after: 0.2,
+          }
         );
 
         line(x.description);
       });
     }
 
-    // Kulüp ve etkinlikler
+    // KULÜP VE ETKİNLİKLER
     if (
       Array.isArray(cv.activities) &&
       cv.activities.some((x) => x.name || x.description)
@@ -276,14 +301,17 @@ app.post("/api/cv/pdf", (req, res) => {
           [clean(x.role), clean(x.date)]
             .filter(Boolean)
             .join(" | "),
-          { kind: "contact", after: 0.2 }
+          {
+            kind: "contact",
+            after: 0.2,
+          }
         );
 
         line(x.description);
       });
     }
 
-    // Sertifikalar
+    // SERTİFİKALAR
     if (
       Array.isArray(cv.certificates) &&
       cv.certificates.some((x) => x.name)
@@ -295,23 +323,26 @@ app.post("/api/cv/pdf", (req, res) => {
           [clean(x.name), clean(x.issuer), clean(x.date)]
             .filter(Boolean)
             .join(" | "),
-          { kind: "item" }
+          {
+            kind: "item",
+          }
         );
       });
     }
 
-    // Yetenekler
+    // YETENEKLER
     if (Array.isArray(cv.skills) && cv.skills.length) {
       section("Yetenekler");
 
       line(
-        cv.skills.map((x) => clean(x, 80))
+        cv.skills
+          .map((x) => clean(x, 80))
           .filter(Boolean)
           .join(" • ")
       );
     }
 
-    // Diller
+    // DİLLER
     if (
       Array.isArray(cv.languages) &&
       cv.languages.some((x) => x.name)
@@ -330,6 +361,7 @@ app.post("/api/cv/pdf", (req, res) => {
     }
 
     doc.end();
+
   } catch (error) {
     console.error("PDF oluşturma hatası:", error);
 
@@ -343,10 +375,12 @@ app.post("/api/cv/pdf", (req, res) => {
   }
 });
 
+// API KONTROLÜ
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
+// REACT BUILD
 const distPath = path.resolve(__dirname, "../dist");
 
 app.use(express.static(distPath));
@@ -364,6 +398,7 @@ app.get("*", (req, res, next) => {
   );
 });
 
+// SUNUCU
 const port = process.env.PORT || 3001;
 
 app.listen(port, () => {
