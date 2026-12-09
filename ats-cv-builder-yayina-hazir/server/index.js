@@ -6,7 +6,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
 const app = express();
 
 app.use(cors());
@@ -18,24 +17,39 @@ const clean = (value, max = 4000) =>
 const dateRange = (start, end) =>
   [clean(start, 40), clean(end, 40)].filter(Boolean).join(" – ");
 
+const defaults = {
+  name: 26,
+  headline: 15,
+  section: 13,
+  item: 12,
+  body: 10,
+  contact: 9,
+};
+
+const getFontSizes = (input = {}) => {
+  const result = {};
+
+  for (const key of Object.keys(defaults)) {
+    const value = Number(input[key] ?? defaults[key]);
+
+    result[key] = Number.isFinite(value)
+      ? Math.min(30, Math.max(8, value))
+      : defaults[key];
+  }
+
+  return result;
+};
+
 app.post("/api/cv/pdf", (req, res) => {
   try {
     const cv = req.body || {};
     const personal = cv.personal || {};
+    const sizes = getFontSizes(cv.fontSizes);
 
     const fullName = clean(personal.fullName, 120) || "CV";
 
-    // Önizlemedeki yazı boyutu ayarını PDF'ye uygula.
-    const requestedScale = Number(cv.fontScale ?? 1);
-    const fontScale = Number.isFinite(requestedScale)
-      ? Math.min(1.4, Math.max(0.8, requestedScale))
-      : 1;
-
-    const scaled = (size) => Math.round(size * fontScale * 10) / 10;
-
     const safeFileName =
-      fullName
-        .toLowerCase()
+      fullName.toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "") || "resume";
 
@@ -76,12 +90,13 @@ app.post("/api/cv/pdf", (req, res) => {
 
     const line = (text, opts = {}) => {
       const value = clean(text);
-
       if (!value) return;
+
+      const size = sizes[opts.kind || "body"];
 
       doc
         .font(opts.bold ? "CV-Bold" : "CV-Regular")
-        .fontSize(scaled(opts.size || 10))
+        .fontSize(size)
         .fillColor("#20252d")
         .text(value, {
           width,
@@ -98,9 +113,9 @@ app.post("/api/cv/pdf", (req, res) => {
 
       doc
         .font("CV-Bold")
-        .fontSize(scaled(11))
+        .fontSize(sizes.section)
         .fillColor("#111827")
-        .text(title.toLocaleUpperCase("tr-TR"));
+        .text(clean(title).toLocaleUpperCase("tr-TR"));
 
       const y = doc.y + 4;
 
@@ -117,15 +132,13 @@ app.post("/api/cv/pdf", (req, res) => {
     // Kişisel bilgiler
     doc
       .font("CV-Bold")
-      .fontSize(scaled(21))
+      .fontSize(sizes.name)
       .fillColor("#111827")
       .text(fullName, { width });
 
-    const headline = clean(personal.headline, 160);
-
-    if (headline) {
-      line(headline, { size: 11 });
-    }
+    line(personal.headline, {
+      kind: "headline",
+    });
 
     const contact = [
       personal.email,
@@ -138,9 +151,10 @@ app.post("/api/cv/pdf", (req, res) => {
       .filter(Boolean)
       .join(" | ");
 
-    if (contact) {
-      line(contact, { size: 9, after: 0.3 });
-    }
+    line(contact, {
+      kind: "contact",
+      after: 0.3,
+    });
 
     // Öğrenci profili
     if (cv.mode === "student") {
@@ -160,9 +174,8 @@ app.post("/api/cv/pdf", (req, res) => {
 
       if (studentLine || clean(st.objective)) {
         section("Öğrenci Profili");
-
-        line(studentLine, { size: 9 });
-        line(st.objective, { size: 9 });
+        line(studentLine);
+        line(st.objective);
       }
 
       if (clean(personal.summary)) {
@@ -184,17 +197,17 @@ app.post("/api/cv/pdf", (req, res) => {
       cv.experience.forEach((x) => {
         line(
           clean(x.role) + (x.company ? ` — ${clean(x.company)}` : ""),
-          { bold: true, size: 10, gap: false }
+          { kind: "item", bold: true, gap: false }
         );
 
         line(
           [clean(x.location), dateRange(x.start, x.end)]
             .filter(Boolean)
             .join(" | "),
-          { size: 9, after: 0.2 }
+          { kind: "contact", after: 0.2 }
         );
 
-        line(x.description, { size: 9 });
+        line(x.description);
       });
     }
 
@@ -208,14 +221,14 @@ app.post("/api/cv/pdf", (req, res) => {
       cv.education.forEach((x) => {
         line(
           clean(x.degree) + (x.school ? ` — ${clean(x.school)}` : ""),
-          { bold: true, size: 10, gap: false }
+          { kind: "item", bold: true, gap: false }
         );
 
         line(
           [clean(x.location), dateRange(x.start, x.end)]
             .filter(Boolean)
             .join(" | "),
-          { size: 9 }
+          { kind: "contact" }
         );
       });
     }
@@ -228,14 +241,20 @@ app.post("/api/cv/pdf", (req, res) => {
       section("Projeler");
 
       cv.projects.forEach((x) => {
-        line(x.name, { bold: true, size: 10, gap: false });
+        line(x.name, {
+          kind: "item",
+          bold: true,
+          gap: false,
+        });
 
         line(
-          [clean(x.role), clean(x.date)].filter(Boolean).join(" | "),
-          { size: 9, after: 0.2 }
+          [clean(x.role), clean(x.date)]
+            .filter(Boolean)
+            .join(" | "),
+          { kind: "contact", after: 0.2 }
         );
 
-        line(x.description, { size: 9 });
+        line(x.description);
       });
     }
 
@@ -247,14 +266,20 @@ app.post("/api/cv/pdf", (req, res) => {
       section("Kulüp ve Etkinlikler");
 
       cv.activities.forEach((x) => {
-        line(x.name, { bold: true, size: 10, gap: false });
+        line(x.name, {
+          kind: "item",
+          bold: true,
+          gap: false,
+        });
 
         line(
-          [clean(x.role), clean(x.date)].filter(Boolean).join(" | "),
-          { size: 9, after: 0.2 }
+          [clean(x.role), clean(x.date)]
+            .filter(Boolean)
+            .join(" | "),
+          { kind: "contact", after: 0.2 }
         );
 
-        line(x.description, { size: 9 });
+        line(x.description);
       });
     }
 
@@ -270,7 +295,7 @@ app.post("/api/cv/pdf", (req, res) => {
           [clean(x.name), clean(x.issuer), clean(x.date)]
             .filter(Boolean)
             .join(" | "),
-          { size: 9 }
+          { kind: "item" }
         );
       });
     }
@@ -280,8 +305,9 @@ app.post("/api/cv/pdf", (req, res) => {
       section("Yetenekler");
 
       line(
-        cv.skills.map((x) => clean(x, 80)).filter(Boolean).join(" • "),
-        { size: 9 }
+        cv.skills.map((x) => clean(x, 80))
+          .filter(Boolean)
+          .join(" • ")
       );
     }
 
@@ -299,8 +325,7 @@ app.post("/api/cv/pdf", (req, res) => {
             (x) =>
               `${clean(x.name)}${x.level ? ` (${clean(x.level)})` : ""}`
           )
-          .join(" • "),
-        { size: 9 }
+          .join(" • ")
       );
     }
 
@@ -318,12 +343,10 @@ app.post("/api/cv/pdf", (req, res) => {
   }
 });
 
-// API kontrolü
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-// React üretim dosyaları
 const distPath = path.resolve(__dirname, "../dist");
 
 app.use(express.static(distPath));
@@ -346,4 +369,3 @@ const port = process.env.PORT || 3001;
 app.listen(port, () => {
   console.log(`API hazır: http://localhost:${port}`);
 });
-
