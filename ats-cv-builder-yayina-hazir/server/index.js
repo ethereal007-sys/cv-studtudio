@@ -1,18 +1,19 @@
 import express from "express";
 import cors from "cors";
 import PDFDocument from "pdfkit";
-import path from "path";
-import { fileURLToPath } from "url";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
 app.use(cors());
 app.use(express.json({ limit: "1mb" }));
 
-const clean = (value, max = 4000) => String(value ?? "").trim().slice(0, max);
+const clean = (value, max = 4000) =>
+    String(value ?? "").trim().slice(0, max);
+
 const dateRange = (start, end) => [clean(start, 40), clean(end, 40)].filter(Boolean).join(" – ");
 
 app.post("/api/cv/pdf", (req, res) => {
