@@ -1,4 +1,3 @@
-
 import React, { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -63,25 +62,81 @@ const blankCertificate = {
   name: "", issuer: "", date: ""
 };
 
+// AI: sunucudaki /api/ai/improve endpoint'ine istek atar.
+async function improveWithAI(kind, text) {
+  const response = await fetch("/api/ai/improve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, text })
+  });
+
+  if (!response.ok) {
+    throw new Error("AI şu an yanıt veremedi. Biraz sonra tekrar dene.");
+  }
+
+  const data = await response.json();
+  return data.text;
+}
+
 function Field({
   label,
   value,
   onChange,
   placeholder,
   multiline = false,
-  type = "text"
+  type = "text",
+  aiKind
 }) {
+  const [loading, setLoading] = useState(false);
   const C = multiline ? "textarea" : "input";
+
+  async function improve() {
+    setLoading(true);
+
+    try {
+      const improved = await improveWithAI(aiKind, value);
+      onChange(improved);
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
 
   return (
     <label className="field">
       <span>{label}</span>
+
       <C
         type={type}
         value={value ?? ""}
         placeholder={placeholder || ""}
         onChange={e => onChange(e.target.value)}
       />
+
+      {aiKind && (
+        <button
+          type="button"
+          className="ai-btn"
+          onClick={improve}
+          disabled={loading || !value}
+          style={{
+            marginTop: 6,
+            alignSelf: "flex-start",
+            padding: "6px 12px",
+            fontSize: 12,
+            fontWeight: 600,
+            border: "1px solid #c7d2fe",
+            borderRadius: 8,
+            background: "#eef2ff",
+            color: "#3730a3",
+            cursor: loading || !value ? "not-allowed" : "pointer",
+            opacity: loading || !value ? 0.6 : 1
+          }}
+        >
+          {loading ? "Yazılıyor…" : "✨ AI ile iyileştir"}
+        </button>
+      )}
     </label>
   );
 }
@@ -303,6 +358,7 @@ function App() {
                   multiline={!!f.multiline}
                   onChange={v => updateList(key, i, f.key, v)}
                   placeholder={f.placeholder}
+                  aiKind={f.aiKind}
                 />
               </div>
             ))}
@@ -537,6 +593,7 @@ function App() {
                           <Field
                             label="Kariyer hedefi / Öğrenci özeti"
                             multiline
+                            aiKind="summary"
                             value={cv.student.objective}
                             onChange={v => updateStudent("objective", v)}
                           />
@@ -552,6 +609,7 @@ function App() {
                             : "Profesyonel özet"
                         }
                         multiline
+                        aiKind="summary"
                         value={cv.personal.summary}
                         onChange={v => updatePersonal("summary", v)}
                       />
@@ -581,7 +639,8 @@ function App() {
                         key: "description",
                         label: "Görevler ve katkılar",
                         full: true,
-                        multiline: true
+                        multiline: true,
+                        aiKind: "bullet"
                       }
                     ],
                     blankExp,
@@ -631,7 +690,8 @@ function App() {
                         key: "description",
                         label: "Proje açıklaması ve katkın",
                         full: true,
-                        multiline: true
+                        multiline: true,
+                        aiKind: "bullet"
                       }
                     ],
                     blankProject,
@@ -658,7 +718,8 @@ function App() {
                         key: "description",
                         label: "Açıklama",
                         full: true,
-                        multiline: true
+                        multiline: true,
+                        aiKind: "bullet"
                       }
                     ],
                     blankActivity,
@@ -778,7 +839,7 @@ function App() {
               </span>
             </div>
 
-            {/* YENİ: KATEGORİ BAZLI PUNTO AYARLARI */}
+            {/* KATEGORİ BAZLI PUNTO AYARLARI */}
             <div className="entry" style={{ marginBottom: 18 }}>
               <div className="entry-head">
                 <div>
