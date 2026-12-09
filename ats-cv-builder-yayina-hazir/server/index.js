@@ -2,6 +2,7 @@
 import express from "express";
 import cors from "cors";
 import PDFDocument from "pdfkit";
+import Anthropic from "@anthropic-ai/sdk";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,6 +12,16 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: "1mb" }));
 
+// CLAUDE AI BAĞLANTISI
+const anthropic = process.env.ANTHROPIC_API_KEY
+  ? new Anthropic({
+      apiKey: process.env.ANTHROPIC_API_KEY,
+    })
+  : null;
+
+const AI_MODEL =
+  process.env.ANTHROPIC_MODEL || "claude-haiku-4-5-20251001";
+
 const clean = (value, max = 4000) =>
   String(value ?? "").trim().slice(0, max);
 
@@ -19,7 +30,209 @@ const dateRange = (start, end) =>
     .filter(Boolean)
     .join(" – ");
 
-// Varsayılan yazı boyutları
+// API kullanımını sınırla
+const requestCounts = new Map();
+
+const rateLimit = (req, res, next) => {
+  const ip = req.ip || "unknown";
+  const now = Date.now();
+  const limit = requestCounts.get(ip);
+
+  if (!limit || now > limit.resetAt) {
+    requestCounts.set(ip, {
+      count: 1,
+      resetAt: now + 60 * 1000,
+    });
+
+    return next();
+  }
+
+  if (limit.count >= 10) {
+    return res.status(429).json({
+      error: "Çok fazla istek gönderdin. Bir dakika sonra tekrar dene.",
+    });
+  }
+
+  limit.count++;
+  next();
+};
+
+// Claude API kontrolü
+const checkAI = (req, res, next) => {
+  if (!anthropic) {
+    return res.status(503).json({
+      error: "AI servisi henüz yapılandırılmadı.",
+    });
+  }
+
+  next();
+};
+
+// Claude'dan metin al
+const askClaude = async ({
+  system,
+  messages,
+  maxTokens = 1000,
+}) => {
+  const response = await anthropic.messages.create({
+    model: AI_MODEL,
+    max_tokens: maxTokens,
+    system,
+    messages,
+  });
+
+  return response.content
+    .filter((item) => item.type === "text")
+    .map((item) => item.text)
+    .join("\n")
+    .trim();
+};
+
+// AI İLE CV METNİ İYİLEŞTİRME
+app.post(
+  "/api/ai/improve",
+  rateLimit,
+  checkAI,
+  async (req, res) => {
+    try {
+      const kind = clean(req.body?.kind, 40);
+      const text = clean(req.body?.text, 4000);
+
+      if (!text) {
+        return res.status(400).json({
+          error: "İyileştirilecek metin boş olamaz.",
+        });
+      }
+
+      const instructions = {
+        summary:
+          "Bu metin bir CV profil veya kişisel özet bölümüdür. Profesyonel, anlaşılır ve akıcı hale getir. Kişinin vermediği bilgileri ekleme.",
+
+        bullet:
+          "Bu metni CV'de kullanılabilecek profesyonel bir açıklamaya dönüştür. Gereksiz kelimeleri çıkar, anlaşılır ve etkili yaz. Gerçek olmayan görev, deneyim veya başarı ekleme.",
+      };
+
+      const instruction =
+        instructions[kind] || instructions.summary;
+
+      const result = await askClaude({
+        system: `
+Sen profesyonel bir CV hazırlama asistanısın.
+Türkçe yaz.
+Verilen bilgileri değiştirme veya uydurma.
+Kişinin sahip olmadığını söylediği deneyim, eğitim,
+sertifika, beceri veya başarıları ekleme.
+Yalnızca düzenlenmiş metni döndür.
+Açıklama veya başlık ekleme.
+        `,
+        messages: [
+          {
+            role: "user",
+            content: `
+İstek: ${instruction}
+
+Düzenlenecek metin:
+${text}
+            `,
+          },
+        ],
+        maxTokens: 800,
+      });
+
+      if (!result) {
+        return res.status(500).json({
+          error: "AI boş bir yanıt verdi.",
+        });
+      }
+
+      res.json({
+        text: result,
+      });
+    } catch (error) {
+      console.error("CV AI hatası:", error);
+
+      res.status(500).json({
+        error: "Metin iyileştirilirken bir hata oluştu.",
+      });
+    }
+  }
+);
+
+// AI SOHBET
+app.post(
+  "/api/ai/chat",
+  rateLimit,
+  checkAI,
+  async (req, res) => {
+    try {
+      const incoming = req.body?.messages;
+
+      if (!Array.isArray(incoming) || incoming.length === 0) {
+        return res.status(400).json({
+          error: "Mesaj gönderilmedi.",
+        });
+      }
+
+      // Son 10 mesajı kullan
+      const messages = incoming
+        .slice(-10)
+        .filter(
+          (item) =>
+            ["user", "assistant"].includes(item?.role) &&
+            typeof item?.content === "string" &&
+            item.content.trim()
+        )
+        .map((item) => ({
+          role: item.role,
+          content: clean(item.content, 2000),
+        }));
+
+      if (
+        messages.length === 0 ||
+        messages[messages.length - 1].role !== "user"
+      ) {
+        return res.status(400).json({
+          error: "Geçerli bir kullanıcı mesajı gerekli.",
+        });
+      }
+
+      const result = await askClaude({
+        system: `
+Sen CV Studio adlı özgeçmiş hazırlama uygulamasının
+Türkçe yapay zekâ asistanısın.
+
+Görevlerin:
+- CV hazırlama konusunda yardımcı olmak.
+- Eğitim, beceri ve deneyim bölümlerini açıklamak.
+- İş ve staj başvuruları için öneriler vermek.
+- CV metinlerini daha anlaşılır hale getirmek.
+- Kullanıcıya açık, nazik ve doğru cevaplar vermek.
+
+Kurallar:
+- Kullanıcının vermediği bilgileri uydurma.
+- Sahte deneyim veya sertifika önermeme.
+- Gereksiz uzun cevaplar verme.
+- Kullanıcının gerçek bilgilerini koru.
+- Bilmediğin bir konuda kesin konuşma.
+        `,
+        messages,
+        maxTokens: 1200,
+      });
+
+      res.json({
+        text: result,
+      });
+    } catch (error) {
+      console.error("AI sohbet hatası:", error);
+
+      res.status(500).json({
+        error: "AI sohbet sırasında bir hata oluştu.",
+      });
+    }
+  }
+);
+
+// VARSAYILAN YAZI BOYUTLARI
 const defaults = {
   name: 26,
   headline: 15,
@@ -29,7 +242,7 @@ const defaults = {
   contact: 9,
 };
 
-// Yazı boyutlarını güvenli aralıkta tut
+// YAZI BOYUTLARINI GÜVENLİ ARALIKTA TUT
 const getFontSizes = (input = {}) => {
   const result = {};
 
@@ -44,6 +257,7 @@ const getFontSizes = (input = {}) => {
   return result;
 };
 
+// PDF OLUŞTURMA
 app.post("/api/cv/pdf", (req, res) => {
   try {
     const cv = req.body || {};
@@ -83,7 +297,7 @@ app.post("/api/cv/pdf", (req, res) => {
 
     const width = 483;
 
-    // Türkçe karakter destekli fontlar
+    // TÜRKÇE KARAKTER DESTEKLİ FONTLAR
     doc.registerFont(
       "CV-Regular",
       path.join(__dirname, "fonts", "DejaVuSans.ttf")
@@ -94,7 +308,7 @@ app.post("/api/cv/pdf", (req, res) => {
       path.join(__dirname, "fonts", "DejaVuSans-Bold.ttf")
     );
 
-    // Genel yazı fonksiyonu
+    // GENEL YAZI FONKSİYONU
     const line = (text, opts = {}) => {
       const value = clean(text);
 
@@ -116,7 +330,7 @@ app.post("/api/cv/pdf", (req, res) => {
       }
     };
 
-    // Bölüm başlıkları
+    // BÖLÜM BAŞLIKLARI
     const section = (title) => {
       doc.moveDown(0.55);
 
@@ -361,7 +575,6 @@ app.post("/api/cv/pdf", (req, res) => {
     }
 
     doc.end();
-
   } catch (error) {
     console.error("PDF oluşturma hatası:", error);
 
@@ -377,7 +590,10 @@ app.post("/api/cv/pdf", (req, res) => {
 
 // API KONTROLÜ
 app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok" });
+  res.json({
+    status: "ok",
+    ai: Boolean(anthropic),
+  });
 });
 
 // REACT BUILD
