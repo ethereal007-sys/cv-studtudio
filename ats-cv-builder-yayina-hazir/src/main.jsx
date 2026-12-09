@@ -1,3 +1,4 @@
+
 import React, { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -62,7 +63,6 @@ const blankCertificate = {
   name: "", issuer: "", date: ""
 };
 
-// AI: sunucudaki /api/ai/improve endpoint'ine istek atar.
 async function improveWithAI(kind, text) {
   const response = await fetch("/api/ai/improve", {
     method: "POST",
@@ -180,9 +180,20 @@ function App() {
   const [mode, setMode] = useState("student");
   const [tab, setTab] = useState("personal");
   const [busy, setBusy] = useState(false);
-
-  // Her yazı kategorisinin punto değeri ayrı tutulur.
   const [fontSizes, setFontSizes] = useState(defaultFontSizes);
+
+  // Yetenekler metni ayrı tutuluyor: boşluk tuşu sorunsuz çalışır.
+  const [skillsText, setSkillsText] = useState(initial.skills.join(", "));
+
+  // Claude sohbeti
+  const [chatMessages, setChatMessages] = useState([
+    {
+      role: "assistant",
+      content: "Merhaba! CV hazırlama konusunda sana yardımcı olabilirim. CV düzenleme, staj başvurusu, profil özeti veya yetenekler hakkında bana soru sorabilirsin."
+    }
+  ]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
 
   const atsScore = useMemo(
     () => calculateATS(cv, mode),
@@ -251,10 +262,72 @@ function App() {
       [key]: v[key].filter((_, i) => i !== index)
     }));
 
-  const skillsText = useMemo(
-    () => cv.skills.join(", "),
-    [cv.skills]
-  );
+  // Yetenekler alanını güvenli şekilde güncelle.
+  function changeSkills(value) {
+    setSkillsText(value);
+
+    setCv(old => ({
+      ...old,
+      skills: value
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean)
+    }));
+  }
+
+  // Claude sohbetine mesaj gönder.
+  async function sendChat() {
+    const message = chatInput.trim();
+
+    if (!message || chatBusy) return;
+
+    const updatedMessages = [
+      ...chatMessages,
+      { role: "user", content: message }
+    ];
+
+    setChatMessages(updatedMessages);
+    setChatInput("");
+    setChatBusy(true);
+
+    try {
+      const response = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          messages: updatedMessages
+            .slice(-10)
+            .map(({ role, content }) => ({ role, content }))
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || data.message || "AI yanıt veremedi.");
+      }
+
+      setChatMessages(old => [
+        ...old,
+        {
+          role: "assistant",
+          content: data.text || "Şu anda yanıt oluşturulamadı."
+        }
+      ]);
+    } catch (error) {
+      setChatMessages(old => [
+        ...old,
+        {
+          role: "assistant",
+          content: `Bir hata oluştu: ${error.message}`
+        }
+      ]);
+    } finally {
+      setChatBusy(false);
+    }
+  }
 
   const tabs = mode === "student"
     ? [
@@ -758,12 +831,7 @@ function App() {
                     label="Yetenekler"
                     multiline
                     value={skillsText}
-                    onChange={v => setCv(c => ({
-                      ...c,
-                      skills: v.split(",")
-                        .map(s => s.trim())
-                        .filter(Boolean)
-                    }))}
+                    onChange={changeSkills}
                     placeholder="Örn. Excel, Python, iletişim"
                   />
 
@@ -839,7 +907,6 @@ function App() {
               </span>
             </div>
 
-            {/* KATEGORİ BAZLI PUNTO AYARLARI */}
             <div className="entry" style={{ marginBottom: 18 }}>
               <div className="entry-head">
                 <div>
@@ -871,10 +938,7 @@ function App() {
             </div>
 
             <div className="paper-wrap">
-              <article
-                className="paper"
-                style={previewStyle}
-              >
+              <article className="paper" style={previewStyle}>
                 <h1>{cv.personal.fullName || "Ad Soyad"}</h1>
 
                 {cv.personal.headline && (
@@ -1062,6 +1126,75 @@ function App() {
           </section>
         </div>
 
+        {/* CLAUDE AI SOHBETİ */}
+        <section className="ai-chat panel">
+          <div className="ai-chat-header">
+            <div>
+              <span className="eyebrow">YAPAY ZEKA ASİSTANI</span>
+              <h2>CV Asistanı</h2>
+              <p>Claude ile CV hazırlama ve kariyer sorularını konuş.</p>
+            </div>
+            <span className="ai-status">
+              <i /> AI hazır
+            </span>
+          </div>
+
+          <div className="ai-chat-messages">
+            {chatMessages.map((message, index) => (
+              <div
+                key={index}
+                className={`ai-message ${message.role === "user" ? "user-message" : "assistant-message"}`}
+              >
+                <span className="message-author">
+                  {message.role === "user" ? "Sen" : "CV Asistanı"}
+                </span>
+                <p>{message.content}</p>
+              </div>
+            ))}
+
+            {chatBusy && (
+              <div className="ai-message assistant-message">
+                <span className="message-author">CV Asistanı</span>
+                <p className="typing">Yanıt hazırlanıyor…</p>
+              </div>
+            )}
+          </div>
+
+          <form
+            className="ai-chat-form"
+            onSubmit={e => {
+              e.preventDefault();
+              sendChat();
+            }}
+          >
+            <textarea
+              value={chatInput}
+              onChange={e => setChatInput(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  sendChat();
+                }
+              }}
+              placeholder="Örneğin: Öğrenci CV'mde hangi yetenekleri öne çıkarmalıyım?"
+              rows={2}
+              disabled={chatBusy}
+            />
+
+            <button
+              className="primary ai-send"
+              type="submit"
+              disabled={chatBusy || !chatInput.trim()}
+            >
+              {chatBusy ? "Gönderiliyor…" : "Gönder ↑"}
+            </button>
+          </form>
+
+          <div className="ai-chat-hint">
+            Enter ile gönder, Shift + Enter ile yeni satır oluştur.
+          </div>
+        </section>
+
         <footer className="site-footer">
           <span>CV Studio</span>
           <span>Basit. Profesyonel. ATS dostu.</span>
@@ -1073,3 +1206,4 @@ function App() {
 }
 
 createRoot(document.getElementById("root")).render(<App />);
+
