@@ -2,7 +2,6 @@
 import express from "express";
 import cors from "cors";
 import PDFDocument from "pdfkit";
-import Anthropic from "@anthropic-ai/sdk";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,16 +11,6 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: "1mb" }));
 
-// CLAUDE AI BAĞLANTISI
-const anthropic = process.env.ANTHROPIC_API_KEY
-  ? new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY,
-    })
-  : null;
-
-const AI_MODEL =
-  process.env.ANTHROPIC_MODEL || "claude-haiku-4-5-20251001";
-
 const clean = (value, max = 4000) =>
   String(value ?? "").trim().slice(0, max);
 
@@ -30,7 +19,7 @@ const dateRange = (start, end) =>
     .filter(Boolean)
     .join(" – ");
 
-// API kullanımını sınırla
+// İSTEK SINIRLAMA
 const requestCounts = new Map();
 
 const rateLimit = (req, res, next) => {
@@ -43,11 +32,10 @@ const rateLimit = (req, res, next) => {
       count: 1,
       resetAt: now + 60 * 1000,
     });
-
     return next();
   }
 
-  if (limit.count >= 10) {
+  if (limit.count >= 20) {
     return res.status(429).json({
       error: "Çok fazla istek gönderdin. Bir dakika sonra tekrar dene.",
     });
@@ -57,180 +45,189 @@ const rateLimit = (req, res, next) => {
   next();
 };
 
-// Claude API kontrolü
-const checkAI = (req, res, next) => {
-  if (!anthropic) {
-    return res.status(503).json({
-      error: "AI servisi henüz yapılandırılmadı.",
+// ÜCRETSİZ METİN DÜZENLEME
+const improveText = (kind, input) => {
+  let text = clean(input, 4000);
+
+  text = text
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  if (!text) return "";
+
+  // Gereksiz tekrar eden boşlukları ve madde işaretlerini düzenle.
+  if (kind === "bullet") {
+    text = text
+      .split("\n")
+      .map((line) => line.replace(/^\s*[-•*]\s*/, "").trim())
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  // İlk harfi büyük yap.
+  text = text.charAt(0).toLocaleUpperCase("tr-TR") + text.slice(1);
+
+  // Sonunda noktalama işareti yoksa nokta ekle.
+  if (!/[.!?…]$/.test(text)) {
+    text += ".";
+  }
+
+  return text;
+};
+
+// ÜCRETSİZ CV ASİSTANI
+const getAssistantReply = (message) => {
+  const text = clean(message, 2000).toLocaleLowerCase("tr-TR");
+
+  if (
+    text.includes("merhaba") ||
+    text.includes("selam") ||
+    text.includes("hey")
+  ) {
+    return "Merhaba! CV Studio ücretsiz asistanına hoş geldin. CV hazırlama, profil özeti, yetenekler, eğitim ve staj başvuruları konusunda yardımcı olabilirim. Hangi konuda destek istiyorsun?";
+  }
+
+  if (
+    text.includes("profil") ||
+    text.includes("hakkımda") ||
+    text.includes("özet")
+  ) {
+    return "CV profil bölümünde kendini kısa ve anlaşılır şekilde tanıtmalısın. Eğitimini, öne çıkan becerilerini ve kariyer hedefini yazabilirsin. Örneğin: “Öğrenmeye açık, düzenli ve takım çalışmasına uyumlu bir öğrenciyim. Kendimi geliştirmek ve mesleki deneyim kazanmak istiyorum.” Bu örneği kendi gerçek özelliklerine göre düzenle.";
+  }
+
+  if (
+    text.includes("yetenek") ||
+    text.includes("beceri")
+  ) {
+    return "Yetenekler bölümüne gerçekten sahip olduğun becerileri ekle. Örneğin bilgisayar kullanımı, iletişim, takım çalışması, zaman yönetimi, yabancı dil ve teknik program bilgileri. Bilmediğin programları veya sahip olmadığın becerileri yazma.";
+  }
+
+  if (
+    text.includes("staj") ||
+    text.includes("intern")
+  ) {
+    return "Staj başvurusu için CV'nde okulunu, bölümünü, sınıfını, öğrendiğin konuları ve varsa projelerini belirt. İş deneyimin yoksa sorun değil; okul projeleri, kulüp çalışmaları ve gerçek becerilerin de CV'nde yer alabilir.";
+  }
+
+  if (
+    text.includes("deneyim") ||
+    text.includes("iş tecrübesi")
+  ) {
+    return "Henüz iş deneyimin yoksa bu bölümü boş bırakabilir veya kaldırabilirsin. Bunun yerine okul projelerini, gönüllü çalışmalarını, kulüp etkinliklerini ve katıldığın eğitimleri ekleyebilirsin. Gerçek olmayan iş deneyimi yazmanı önermem.";
+  }
+
+  if (
+    text.includes("eğitim") ||
+    text.includes("okul")
+  ) {
+    return "Eğitim bölümünde okulunun adını, bölümünü, eğitim tarihlerini ve devam ettiğin sınıfı belirtebilirsin. Öğrenci CV'sinde güncel eğitim bilgilerini açıkça göstermek önemlidir.";
+  }
+
+  if (
+    text.includes("ats")
+  ) {
+    return "ATS, iş başvurularında CV'leri taramak için kullanılan sistemlerin genel adıdır. CV'nde sade başlıklar, okunabilir yazı tipi ve anlaşılır bilgiler kullan. Karmaşık tablolar, gereksiz grafikler ve abartılı tasarımlar bazı sistemlerde sorun çıkarabilir.";
+  }
+
+  if (
+    text.includes("pdf") ||
+    text.includes("indirme")
+  ) {
+    return "PDF indirmeden önce adını, iletişim bilgilerini, eğitimini ve yeteneklerini kontrol et. Yazım hatalarını düzelt ve PDF'yi açarak sayfa düzeninin düzgün göründüğünden emin ol.";
+  }
+
+  if (
+    text.includes("ingilizce") ||
+    text.includes("dil")
+  ) {
+    return "Dil bölümünde bildiğin dilleri ve seviyelerini dürüstçe belirt. Örneğin başlangıç, orta veya ileri seviye kullanabilirsin. Seviyeni olduğundan yüksek göstermemelisin.";
+  }
+
+  if (
+    text.includes("nasıl") ||
+    text.includes("yardım")
+  ) {
+    return "Sana CV hazırlama konusunda yardımcı olabilirim. Profil özeti, eğitim, yetenekler, projeler, sertifikalar ve staj başvuruları hakkında sorular sorabilirsin. İstersen CV'ne eklemek istediğin metni de buraya yazabilirsin.";
+  }
+
+  return "Bu konuda sana genel CV önerileri sunabilirim. Daha iyi yardımcı olabilmem için CV'nin hangi bölümüyle ilgili olduğunu biraz daha açık anlatabilirsin. Örneğin profil özeti, yetenekler, eğitim, projeler veya staj başvurusu.";
+};
+
+// CV METNİ İYİLEŞTİRME API
+app.post("/api/ai/improve", rateLimit, (req, res) => {
+  try {
+    const kind = clean(req.body?.kind, 40);
+    const text = clean(req.body?.text, 4000);
+
+    if (!text) {
+      return res.status(400).json({
+        error: "İyileştirilecek metin boş olamaz.",
+      });
+    }
+
+    const result = improveText(kind, text);
+
+    res.json({
+      text: result,
+    });
+  } catch (error) {
+    console.error("Metin düzenleme hatası:", error);
+
+    res.status(500).json({
+      error: "Metin düzenlenirken bir hata oluştu.",
     });
   }
+});
 
-  next();
-};
+// CV ASİSTANI API
+app.post("/api/ai/chat", rateLimit, (req, res) => {
+  try {
+    const incoming = req.body?.messages;
 
-// Claude'dan metin al
-const askClaude = async ({
-  system,
-  messages,
-  maxTokens = 1000,
-}) => {
-  const response = await anthropic.messages.create({
-    model: AI_MODEL,
-    max_tokens: maxTokens,
-    system,
-    messages,
-  });
-
-  return response.content
-    .filter((item) => item.type === "text")
-    .map((item) => item.text)
-    .join("\n")
-    .trim();
-};
-
-// AI İLE CV METNİ İYİLEŞTİRME
-app.post(
-  "/api/ai/improve",
-  rateLimit,
-  checkAI,
-  async (req, res) => {
-    try {
-      const kind = clean(req.body?.kind, 40);
-      const text = clean(req.body?.text, 4000);
-
-      if (!text) {
-        return res.status(400).json({
-          error: "İyileştirilecek metin boş olamaz.",
-        });
-      }
-
-      const instructions = {
-        summary:
-          "Bu metin bir CV profil veya kişisel özet bölümüdür. Profesyonel, anlaşılır ve akıcı hale getir. Kişinin vermediği bilgileri ekleme.",
-
-        bullet:
-          "Bu metni CV'de kullanılabilecek profesyonel bir açıklamaya dönüştür. Gereksiz kelimeleri çıkar, anlaşılır ve etkili yaz. Gerçek olmayan görev, deneyim veya başarı ekleme.",
-      };
-
-      const instruction =
-        instructions[kind] || instructions.summary;
-
-      const result = await askClaude({
-        system: `
-Sen profesyonel bir CV hazırlama asistanısın.
-Türkçe yaz.
-Verilen bilgileri değiştirme veya uydurma.
-Kişinin sahip olmadığını söylediği deneyim, eğitim,
-sertifika, beceri veya başarıları ekleme.
-Yalnızca düzenlenmiş metni döndür.
-Açıklama veya başlık ekleme.
-        `,
-        messages: [
-          {
-            role: "user",
-            content: `
-İstek: ${instruction}
-
-Düzenlenecek metin:
-${text}
-            `,
-          },
-        ],
-        maxTokens: 800,
-      });
-
-      if (!result) {
-        return res.status(500).json({
-          error: "AI boş bir yanıt verdi.",
-        });
-      }
-
-      res.json({
-        text: result,
-      });
-    } catch (error) {
-      console.error("CV AI hatası:", error);
-
-      res.status(500).json({
-        error: "Metin iyileştirilirken bir hata oluştu.",
+    if (!Array.isArray(incoming) || incoming.length === 0) {
+      return res.status(400).json({
+        error: "Mesaj gönderilmedi.",
       });
     }
-  }
-);
 
-// AI SOHBET
-app.post(
-  "/api/ai/chat",
-  rateLimit,
-  checkAI,
-  async (req, res) => {
-    try {
-      const incoming = req.body?.messages;
+    const messages = incoming
+      .slice(-10)
+      .filter(
+        (item) =>
+          ["user", "assistant"].includes(item?.role) &&
+          typeof item?.content === "string" &&
+          item.content.trim()
+      );
 
-      if (!Array.isArray(incoming) || incoming.length === 0) {
-        return res.status(400).json({
-          error: "Mesaj gönderilmedi.",
-        });
-      }
-
-      // Son 10 mesajı kullan
-      const messages = incoming
-        .slice(-10)
-        .filter(
-          (item) =>
-            ["user", "assistant"].includes(item?.role) &&
-            typeof item?.content === "string" &&
-            item.content.trim()
-        )
-        .map((item) => ({
-          role: item.role,
-          content: clean(item.content, 2000),
-        }));
-
-      if (
-        messages.length === 0 ||
-        messages[messages.length - 1].role !== "user"
-      ) {
-        return res.status(400).json({
-          error: "Geçerli bir kullanıcı mesajı gerekli.",
-        });
-      }
-
-      const result = await askClaude({
-        system: `
-Sen CV Studio adlı özgeçmiş hazırlama uygulamasının
-Türkçe yapay zekâ asistanısın.
-
-Görevlerin:
-- CV hazırlama konusunda yardımcı olmak.
-- Eğitim, beceri ve deneyim bölümlerini açıklamak.
-- İş ve staj başvuruları için öneriler vermek.
-- CV metinlerini daha anlaşılır hale getirmek.
-- Kullanıcıya açık, nazik ve doğru cevaplar vermek.
-
-Kurallar:
-- Kullanıcının vermediği bilgileri uydurma.
-- Sahte deneyim veya sertifika önermeme.
-- Gereksiz uzun cevaplar verme.
-- Kullanıcının gerçek bilgilerini koru.
-- Bilmediğin bir konuda kesin konuşma.
-        `,
-        messages,
-        maxTokens: 1200,
-      });
-
-      res.json({
-        text: result,
-      });
-    } catch (error) {
-      console.error("AI sohbet hatası:", error);
-
-      res.status(500).json({
-        error: "AI sohbet sırasında bir hata oluştu.",
+    if (
+      messages.length === 0 ||
+      messages[messages.length - 1].role !== "user"
+    ) {
+      return res.status(400).json({
+        error: "Geçerli bir kullanıcı mesajı gerekli.",
       });
     }
+
+    const lastMessage = clean(
+      messages[messages.length - 1].content,
+      2000
+    );
+
+    const result = getAssistantReply(lastMessage);
+
+    res.json({
+      text: result,
+    });
+  } catch (error) {
+    console.error("CV asistanı hatası:", error);
+
+    res.status(500).json({
+      error: "Asistan yanıt verirken bir hata oluştu.",
+    });
   }
-);
+});
 
 // VARSAYILAN YAZI BOYUTLARI
 const defaults = {
@@ -592,7 +589,8 @@ app.post("/api/cv/pdf", (req, res) => {
 app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
-    ai: Boolean(anthropic),
+    ai: true,
+    assistant: "free-local",
   });
 });
 
@@ -618,5 +616,5 @@ app.get("*", (req, res, next) => {
 const port = process.env.PORT || 3001;
 
 app.listen(port, () => {
-  console.log(`API hazır: http://localhost:${port}`);
+  console.log(`CV Studio API hazır: http://localhost:${port}`);
 });
