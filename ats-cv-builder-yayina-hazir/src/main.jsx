@@ -34,13 +34,43 @@ const initial = {
   languages: [{ name: "İngilizce", level: "Orta" }]
 };
 
-const blankExp = { role: "", company: "", location: "", start: "", end: "", description: "" };
-const blankEdu = { degree: "", school: "", location: "", start: "", end: "" };
-const blankProject = { name: "", role: "", date: "", description: "" };
-const blankActivity = { name: "", role: "", date: "", description: "" };
-const blankCertificate = { name: "", issuer: "", date: "" };
+const defaultFontSizes = {
+  name: 26,
+  headline: 15,
+  section: 13,
+  item: 12,
+  body: 10,
+  contact: 9
+};
 
-function Field({ label, value, onChange, placeholder, multiline = false, type = "text" }) {
+const blankExp = {
+  role: "", company: "", location: "", start: "", end: "", description: ""
+};
+
+const blankEdu = {
+  degree: "", school: "", location: "", start: "", end: ""
+};
+
+const blankProject = {
+  name: "", role: "", date: "", description: ""
+};
+
+const blankActivity = {
+  name: "", role: "", date: "", description: ""
+};
+
+const blankCertificate = {
+  name: "", issuer: "", date: ""
+};
+
+function Field({
+  label,
+  value,
+  onChange,
+  placeholder,
+  multiline = false,
+  type = "text"
+}) {
   const C = multiline ? "textarea" : "input";
 
   return (
@@ -48,7 +78,7 @@ function Field({ label, value, onChange, placeholder, multiline = false, type = 
       <span>{label}</span>
       <C
         type={type}
-        value={value || ""}
+        value={value ?? ""}
         placeholder={placeholder || ""}
         onChange={e => onChange(e.target.value)}
       />
@@ -84,7 +114,10 @@ function calculateATS(cv, mode) {
     [mode !== "student" || !!cv.student.school, 5]
   ];
 
-  return checks.reduce((total, [valid, points]) => total + (valid ? points : 0), 0);
+  return checks.reduce(
+    (total, [valid, points]) => total + (valid ? points : 0),
+    0
+  );
 }
 
 function App() {
@@ -92,15 +125,56 @@ function App() {
   const [mode, setMode] = useState("student");
   const [tab, setTab] = useState("personal");
   const [busy, setBusy] = useState(false);
-  const [fontScale, setFontScale] = useState(1);
 
-  const atsScore = useMemo(() => calculateATS(cv, mode), [cv, mode]);
+  // Her yazı kategorisinin punto değeri ayrı tutulur.
+  const [fontSizes, setFontSizes] = useState(defaultFontSizes);
+
+  const atsScore = useMemo(
+    () => calculateATS(cv, mode),
+    [cv, mode]
+  );
+
+  const getSize = key => {
+    const value = Number(fontSizes[key]);
+
+    if (!Number.isFinite(value) || value < 8 || value > 30) {
+      return defaultFontSizes[key];
+    }
+
+    return value;
+  };
+
+  const changeFontSize = (key, value) => {
+    if (value === "") {
+      setFontSizes(old => ({ ...old, [key]: "" }));
+      return;
+    }
+
+    const number = Number(value);
+
+    if (!Number.isFinite(number)) return;
+
+    setFontSizes(old => ({
+      ...old,
+      [key]: Math.min(30, Math.max(8, number))
+    }));
+  };
+
+  const resetFontSizes = () => {
+    setFontSizes({ ...defaultFontSizes });
+  };
 
   const updatePersonal = (key, value) =>
-    setCv(v => ({ ...v, personal: { ...v.personal, [key]: value } }));
+    setCv(v => ({
+      ...v,
+      personal: { ...v.personal, [key]: value }
+    }));
 
   const updateStudent = (key, value) =>
-    setCv(v => ({ ...v, student: { ...v.student, [key]: value } }));
+    setCv(v => ({
+      ...v,
+      student: { ...v.student, [key]: value }
+    }));
 
   const updateList = (key, index, field, value) =>
     setCv(v => ({
@@ -111,12 +185,21 @@ function App() {
     }));
 
   const addItem = (key, item) =>
-    setCv(v => ({ ...v, [key]: [...v[key], item] }));
+    setCv(v => ({
+      ...v,
+      [key]: [...v[key], item]
+    }));
 
   const removeItem = (key, index) =>
-    setCv(v => ({ ...v, [key]: v[key].filter((_, i) => i !== index) }));
+    setCv(v => ({
+      ...v,
+      [key]: v[key].filter((_, i) => i !== index)
+    }));
 
-  const skillsText = useMemo(() => cv.skills.join(", "), [cv.skills]);
+  const skillsText = useMemo(
+    () => cv.skills.join(", "),
+    [cv.skills]
+  );
 
   const tabs = mode === "student"
     ? [
@@ -143,23 +226,45 @@ function App() {
     setBusy(true);
 
     try {
+      const pdfFontSizes = {
+        name: getSize("name"),
+        headline: getSize("headline"),
+        section: getSize("section"),
+        item: getSize("item"),
+        body: getSize("body"),
+        contact: getSize("contact")
+      };
+
       const response = await fetch("/api/cv/pdf", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...cv, mode, fontScale })
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          ...cv,
+          mode,
+          fontSizes: pdfFontSizes
+        })
       });
 
-      if (!response.ok) throw new Error("PDF oluşturulamadı.");
+      if (!response.ok) {
+        throw new Error("PDF oluşturulamadı.");
+      }
 
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
 
       a.href = url;
-      a.download = mode === "student" ? "ogrenci-cv.pdf" : "ats-uyumlu-cv.pdf";
-      a.click();
+      a.download = mode === "student"
+        ? "ogrenci-cv.pdf"
+        : "ats-uyumlu-cv.pdf";
 
-      URL.revokeObjectURL(url);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
       alert(e.message + " Sunucunun çalıştığından emin olun.");
     } finally {
@@ -167,13 +272,26 @@ function App() {
     }
   }
 
-  const itemEditor = (key, items, fields, blank, title, addLabel) => (
+  const itemEditor = (
+    key,
+    items,
+    fields,
+    blank,
+    title,
+    addLabel
+  ) => (
     <>
       {items.map((x, i) => (
         <div className="entry" key={i}>
           <div className="entry-head">
             <b>{title} {i + 1}</b>
-            <button className="remove" onClick={() => removeItem(key, i)}>Kaldır</button>
+
+            <button
+              className="remove"
+              onClick={() => removeItem(key, i)}
+            >
+              Kaldır
+            </button>
           </div>
 
           <div className="form-grid">
@@ -192,11 +310,32 @@ function App() {
         </div>
       ))}
 
-      <button className="add-button" onClick={() => addItem(key, { ...blank })}>
+      <button
+        className="add-button"
+        onClick={() => addItem(key, { ...blank })}
+      >
         ＋ {addLabel}
       </button>
     </>
   );
+
+  const previewStyle = {
+    "--cv-name-size": `${getSize("name")}pt`,
+    "--cv-headline-size": `${getSize("headline")}pt`,
+    "--cv-section-size": `${getSize("section")}pt`,
+    "--cv-item-size": `${getSize("item")}pt`,
+    "--cv-body-size": `${getSize("body")}pt`,
+    "--cv-contact-size": `${getSize("contact")}pt`
+  };
+
+  const fontControls = [
+    ["name", "Ad soyad"],
+    ["headline", "Meslek / Pozisyon başlığı"],
+    ["section", "Bölüm başlıkları"],
+    ["item", "Okul / Şirket / Proje isimleri"],
+    ["body", "Normal açıklamalar"],
+    ["contact", "İletişim ve küçük bilgiler"]
+  ];
 
   return (
     <div className="app-shell">
@@ -206,8 +345,15 @@ function App() {
         </a>
 
         <div className="top-actions">
-          <span className="secure"><i /> Otomatik önizleme</span>
-          <button className="primary" onClick={downloadPDF} disabled={busy}>
+          <span className="secure">
+            <i /> Otomatik önizleme
+          </span>
+
+          <button
+            className="primary"
+            onClick={downloadPDF}
+            disabled={busy}
+          >
             {busy ? "Hazırlanıyor…" : "↓ PDF indir"}
           </button>
         </div>
@@ -216,8 +362,16 @@ function App() {
       <main className="workspace">
         <div className="intro">
           <div>
-            <div className="eyebrow">KARİYERİNİ BİR ADIM ÖNE TAŞI</div>
-            <h1>{mode === "student" ? "Öğrenci CV’ni oluştur." : "Profesyonel CV’ni oluştur."}</h1>
+            <div className="eyebrow">
+              KARİYERİNİ BİR ADIM ÖNE TAŞI
+            </div>
+
+            <h1>
+              {mode === "student"
+                ? "Öğrenci CV’ni oluştur."
+                : "Profesyonel CV’ni oluştur."}
+            </h1>
+
             <p>
               {mode === "student"
                 ? "İş deneyimin olmasa da eğitimini, projelerini ve becerilerini öne çıkar."
@@ -228,22 +382,40 @@ function App() {
           <div className="progress">
             <span>CV bölümleri</span>
             <strong>{tabs.length} bölüm</strong>
+
             <div className="progress-track">
-              <i style={{ width: `${(tabs.findIndex(t => t[0] === tab) + 1) / tabs.length * 100}%` }} />
+              <i
+                style={{
+                  width: `${
+                    (tabs.findIndex(t => t[0] === tab) + 1) /
+                    tabs.length * 100
+                  }%`
+                }}
+              />
             </div>
           </div>
         </div>
 
         <div className="mode-switch">
           <span>CV türü</span>
+
           <button
-            className={mode === "student" ? "mode-option selected" : "mode-option"}
+            className={
+              mode === "student"
+                ? "mode-option selected"
+                : "mode-option"
+            }
             onClick={() => changeMode("student")}
           >
             🎓 Öğrenci CV’si
           </button>
+
           <button
-            className={mode === "general" ? "mode-option selected" : "mode-option"}
+            className={
+              mode === "general"
+                ? "mode-option selected"
+                : "mode-option"
+            }
             onClick={() => changeMode("general")}
           >
             💼 Genel CV
@@ -257,6 +429,7 @@ function App() {
                 <span className="eyebrow">DÜZENLEYİCİ</span>
                 <h2>Bilgilerini gir</h2>
               </div>
+
               <span className="step">
                 {tabs.findIndex(t => t[0] === tab) + 1} / {tabs.length}
               </span>
@@ -269,7 +442,8 @@ function App() {
                   className={tab === id ? "tab active" : "tab"}
                   onClick={() => setTab(id)}
                 >
-                  <span>{String(i + 1).padStart(2, "0")}</span>{name}
+                  <span>{String(i + 1).padStart(2, "0")}</span>
+                  {name}
                 </button>
               ))}
             </nav>
@@ -277,36 +451,106 @@ function App() {
             <div className="form-content">
               {tab === "personal" && (
                 <>
-                  <SectionTitle hint={mode === "student"
-                    ? "İş tecrübesinden çok eğitimini, hedefini ve iletişim bilgilerini öne çıkar."
-                    : "İşe alım uzmanlarının sana ulaşmasını sağlayacak temel bilgiler."}>
-                    {mode === "student" ? "Öğrenci profili" : "Kişisel bilgiler"}
+                  <SectionTitle
+                    hint={
+                      mode === "student"
+                        ? "İş tecrübesinden çok eğitimini, hedefini ve iletişim bilgilerini öne çıkar."
+                        : "İşe alım uzmanlarının sana ulaşmasını sağlayacak temel bilgiler."
+                    }
+                  >
+                    {mode === "student"
+                      ? "Öğrenci profili"
+                      : "Kişisel bilgiler"}
                   </SectionTitle>
 
                   <div className="form-grid">
-                    <Field label="Ad soyad" value={cv.personal.fullName} onChange={v => updatePersonal("fullName", v)} />
-                    <Field label="Hedef pozisyon / alan" value={cv.personal.headline} onChange={v => updatePersonal("headline", v)} />
-                    <Field label="E-posta" type="email" value={cv.personal.email} onChange={v => updatePersonal("email", v)} />
-                    <Field label="Telefon" value={cv.personal.phone} onChange={v => updatePersonal("phone", v)} />
-                    <Field label="Şehir" value={cv.personal.city} onChange={v => updatePersonal("city", v)} />
-                    <Field label="LinkedIn" value={cv.personal.linkedin} onChange={v => updatePersonal("linkedin", v)} />
-                    <Field label="Portföy / Web sitesi" value={cv.personal.website} onChange={v => updatePersonal("website", v)} />
+                    <Field
+                      label="Ad soyad"
+                      value={cv.personal.fullName}
+                      onChange={v => updatePersonal("fullName", v)}
+                    />
+
+                    <Field
+                      label="Hedef pozisyon / alan"
+                      value={cv.personal.headline}
+                      onChange={v => updatePersonal("headline", v)}
+                    />
+
+                    <Field
+                      label="E-posta"
+                      type="email"
+                      value={cv.personal.email}
+                      onChange={v => updatePersonal("email", v)}
+                    />
+
+                    <Field
+                      label="Telefon"
+                      value={cv.personal.phone}
+                      onChange={v => updatePersonal("phone", v)}
+                    />
+
+                    <Field
+                      label="Şehir"
+                      value={cv.personal.city}
+                      onChange={v => updatePersonal("city", v)}
+                    />
+
+                    <Field
+                      label="LinkedIn"
+                      value={cv.personal.linkedin}
+                      onChange={v => updatePersonal("linkedin", v)}
+                    />
+
+                    <Field
+                      label="Portföy / Web sitesi"
+                      value={cv.personal.website}
+                      onChange={v => updatePersonal("website", v)}
+                    />
 
                     {mode === "student" && (
                       <>
-                        <Field label="Okul adı" value={cv.student.school} onChange={v => updateStudent("school", v)} />
-                        <Field label="Sınıf / Sınıf seviyesi" value={cv.student.grade} onChange={v => updateStudent("grade", v)} />
-                        <Field label="Alan / Bölüm" value={cv.student.department} onChange={v => updateStudent("department", v)} />
-                        <Field label="Beklenen mezuniyet" value={cv.student.expectedGraduation} onChange={v => updateStudent("expectedGraduation", v)} />
+                        <Field
+                          label="Okul adı"
+                          value={cv.student.school}
+                          onChange={v => updateStudent("school", v)}
+                        />
+
+                        <Field
+                          label="Sınıf / Sınıf seviyesi"
+                          value={cv.student.grade}
+                          onChange={v => updateStudent("grade", v)}
+                        />
+
+                        <Field
+                          label="Alan / Bölüm"
+                          value={cv.student.department}
+                          onChange={v => updateStudent("department", v)}
+                        />
+
+                        <Field
+                          label="Beklenen mezuniyet"
+                          value={cv.student.expectedGraduation}
+                          onChange={v => updateStudent("expectedGraduation", v)}
+                        />
+
                         <div className="full">
-                          <Field label="Kariyer hedefi / Öğrenci özeti" multiline value={cv.student.objective} onChange={v => updateStudent("objective", v)} />
+                          <Field
+                            label="Kariyer hedefi / Öğrenci özeti"
+                            multiline
+                            value={cv.student.objective}
+                            onChange={v => updateStudent("objective", v)}
+                          />
                         </div>
                       </>
                     )}
 
                     <div className="full">
                       <Field
-                        label={mode === "student" ? "Kısa profil (isteğe bağlı)" : "Profesyonel özet"}
+                        label={
+                          mode === "student"
+                            ? "Kısa profil (isteğe bağlı)"
+                            : "Profesyonel özet"
+                        }
                         multiline
                         value={cv.personal.summary}
                         onChange={v => updatePersonal("summary", v)}
@@ -319,16 +563,31 @@ function App() {
               {tab === "experience" && (
                 <>
                   <SectionTitle hint="Staj, yaz işi ve gönüllü deneyimler de eklenebilir.">
-                    {mode === "student" ? "Staj ve iş deneyimi (isteğe bağlı)" : "İş deneyimi"}
+                    {mode === "student"
+                      ? "Staj ve iş deneyimi (isteğe bağlı)"
+                      : "İş deneyimi"}
                   </SectionTitle>
-                  {itemEditor("experience", cv.experience, [
-                    { key: "role", label: "Pozisyon" },
-                    { key: "company", label: "Şirket / Kurum" },
-                    { key: "location", label: "Konum" },
-                    { key: "start", label: "Başlangıç" },
-                    { key: "end", label: "Bitiş" },
-                    { key: "description", label: "Görevler ve katkılar", full: true, multiline: true }
-                  ], blankExp, "Deneyim", "Deneyim ekle")}
+
+                  {itemEditor(
+                    "experience",
+                    cv.experience,
+                    [
+                      { key: "role", label: "Pozisyon" },
+                      { key: "company", label: "Şirket / Kurum" },
+                      { key: "location", label: "Konum" },
+                      { key: "start", label: "Başlangıç" },
+                      { key: "end", label: "Bitiş" },
+                      {
+                        key: "description",
+                        label: "Görevler ve katkılar",
+                        full: true,
+                        multiline: true
+                      }
+                    ],
+                    blankExp,
+                    "Deneyim",
+                    "Deneyim ekle"
+                  )}
                 </>
               )}
 
@@ -337,13 +596,21 @@ function App() {
                   <SectionTitle hint="Devam ettiğin eğitimi ve tamamladığın diğer eğitimleri ekle.">
                     Eğitim bilgileri
                   </SectionTitle>
-                  {itemEditor("education", cv.education, [
-                    { key: "degree", label: "Bölüm / Derece" },
-                    { key: "school", label: "Okul" },
-                    { key: "location", label: "Konum" },
-                    { key: "start", label: "Başlangıç" },
-                    { key: "end", label: "Bitiş / Beklenen mezuniyet" }
-                  ], blankEdu, "Eğitim", "Eğitim ekle")}
+
+                  {itemEditor(
+                    "education",
+                    cv.education,
+                    [
+                      { key: "degree", label: "Bölüm / Derece" },
+                      { key: "school", label: "Okul" },
+                      { key: "location", label: "Konum" },
+                      { key: "start", label: "Başlangıç" },
+                      { key: "end", label: "Bitiş / Beklenen mezuniyet" }
+                    ],
+                    blankEdu,
+                    "Eğitim",
+                    "Eğitim ekle"
+                  )}
                 </>
               )}
 
@@ -352,12 +619,25 @@ function App() {
                   <SectionTitle hint="Okul ödevleri, kişisel çalışmalar, yazılım veya tasarım projeleri olabilir.">
                     Projeler
                   </SectionTitle>
-                  {itemEditor("projects", cv.projects, [
-                    { key: "name", label: "Proje adı" },
-                    { key: "role", label: "Rolün / Kullanılan araçlar" },
-                    { key: "date", label: "Tarih" },
-                    { key: "description", label: "Proje açıklaması ve katkın", full: true, multiline: true }
-                  ], blankProject, "Proje", "Proje ekle")}
+
+                  {itemEditor(
+                    "projects",
+                    cv.projects,
+                    [
+                      { key: "name", label: "Proje adı" },
+                      { key: "role", label: "Rolün / Kullanılan araçlar" },
+                      { key: "date", label: "Tarih" },
+                      {
+                        key: "description",
+                        label: "Proje açıklaması ve katkın",
+                        full: true,
+                        multiline: true
+                      }
+                    ],
+                    blankProject,
+                    "Proje",
+                    "Proje ekle"
+                  )}
                 </>
               )}
 
@@ -366,20 +646,43 @@ function App() {
                   <SectionTitle hint="Kulüpler, yarışmalar, gönüllülük, okul takımları ve sosyal sorumluluk çalışmaları.">
                     Kulüp ve etkinlikler
                   </SectionTitle>
-                  {itemEditor("activities", cv.activities, [
-                    { key: "name", label: "Kulüp / Etkinlik" },
-                    { key: "role", label: "Görev / Sorumluluk" },
-                    { key: "date", label: "Tarih" },
-                    { key: "description", label: "Açıklama", full: true, multiline: true }
-                  ], blankActivity, "Etkinlik", "Aktivite ekle")}
+
+                  {itemEditor(
+                    "activities",
+                    cv.activities,
+                    [
+                      { key: "name", label: "Kulüp / Etkinlik" },
+                      { key: "role", label: "Görev / Sorumluluk" },
+                      { key: "date", label: "Tarih" },
+                      {
+                        key: "description",
+                        label: "Açıklama",
+                        full: true,
+                        multiline: true
+                      }
+                    ],
+                    blankActivity,
+                    "Etkinlik",
+                    "Aktivite ekle"
+                  )}
 
                   <div className="entry" style={{ marginTop: 16 }}>
-                    <div className="entry-head"><b>Sertifikalar</b></div>
-                    {itemEditor("certificates", cv.certificates, [
-                      { key: "name", label: "Sertifika adı" },
-                      { key: "issuer", label: "Veren kurum" },
-                      { key: "date", label: "Tarih" }
-                    ], blankCertificate, "Sertifika", "Sertifika ekle")}
+                    <div className="entry-head">
+                      <b>Sertifikalar</b>
+                    </div>
+
+                    {itemEditor(
+                      "certificates",
+                      cv.certificates,
+                      [
+                        { key: "name", label: "Sertifika adı" },
+                        { key: "issuer", label: "Veren kurum" },
+                        { key: "date", label: "Tarih" }
+                      ],
+                      blankCertificate,
+                      "Sertifika",
+                      "Sertifika ekle"
+                    )}
                   </div>
                 </>
               )}
@@ -396,23 +699,48 @@ function App() {
                     value={skillsText}
                     onChange={v => setCv(c => ({
                       ...c,
-                      skills: v.split(",").map(s => s.trim()).filter(Boolean)
+                      skills: v.split(",")
+                        .map(s => s.trim())
+                        .filter(Boolean)
                     }))}
                     placeholder="Örn. Excel, Python, iletişim"
                   />
 
                   <div className="entry" style={{ marginTop: 18 }}>
-                    <div className="entry-head"><b>Yabancı diller</b></div>
+                    <div className="entry-head">
+                      <b>Yabancı diller</b>
+                    </div>
 
                     {cv.languages.map((x, i) => (
                       <div className="form-grid language-row" key={i}>
-                        <Field label="Dil" value={x.name} onChange={v => updateList("languages", i, "name", v)} />
-                        <Field label="Seviye" value={x.level} onChange={v => updateList("languages", i, "level", v)} />
-                        <button className="remove" onClick={() => removeItem("languages", i)}>Kaldır</button>
+                        <Field
+                          label="Dil"
+                          value={x.name}
+                          onChange={v => updateList("languages", i, "name", v)}
+                        />
+
+                        <Field
+                          label="Seviye"
+                          value={x.level}
+                          onChange={v => updateList("languages", i, "level", v)}
+                        />
+
+                        <button
+                          className="remove"
+                          onClick={() => removeItem("languages", i)}
+                        >
+                          Kaldır
+                        </button>
                       </div>
                     ))}
 
-                    <button className="add-button" onClick={() => addItem("languages", { name: "", level: "" })}>
+                    <button
+                      className="add-button"
+                      onClick={() => addItem("languages", {
+                        name: "",
+                        level: ""
+                      })}
+                    >
                       ＋ Dil ekle
                     </button>
                   </div>
@@ -421,10 +749,17 @@ function App() {
             </div>
 
             <div className="editor-footer">
-              <span><i className="check">✓</i> Değişiklikler anında önizlenir</span>
+              <span>
+                <i className="check">✓</i>
+                Değişiklikler anında önizlenir
+              </span>
+
               <button
                 className="next"
-                onClick={() => setTab(tabs[(tabs.findIndex(x => x[0] === tab) + 1) % tabs.length][0])}
+                onClick={() => {
+                  const index = tabs.findIndex(x => x[0] === tab);
+                  setTab(tabs[(index + 1) % tabs.length][0]);
+                }}
               >
                 Sonraki bölüm →
               </button>
@@ -438,51 +773,94 @@ function App() {
                 <h2>CV görünümü</h2>
               </div>
 
-              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span className="ats-pill">
+                <i /> ATS: {atsScore}/100
+              </span>
+            </div>
+
+            {/* YENİ: KATEGORİ BAZLI PUNTO AYARLARI */}
+            <div className="entry" style={{ marginBottom: 18 }}>
+              <div className="entry-head">
+                <div>
+                  <b>Yazı boyutlarını düzenle</b>
+                  <p style={{ margin: "5px 0 0", color: "#64748b", fontSize: 12 }}>
+                    Her yazı grubunun puntosunu ayrı ayrı belirle.
+                  </p>
+                </div>
+
                 <button
-                  className="mode-option"
-                  onClick={() => setFontScale(v => Math.max(0.8, +(v - 0.05).toFixed(2)))}
-                >A−</button>
+                  className="remove"
+                  onClick={resetFontSizes}
+                >
+                  Varsayılana dön
+                </button>
+              </div>
 
-                <span>{Math.round(fontScale * 100)}%</span>
-
-                <button
-                  className="mode-option"
-                  onClick={() => setFontScale(v => Math.min(1.3, +(v + 0.05).toFixed(2)))}
-                >A+</button>
-
-                <span className="ats-pill"><i /> ATS: {atsScore}/100</span>
+              <div className="form-grid">
+                {fontControls.map(([key, label]) => (
+                  <Field
+                    key={key}
+                    label={`${label} (8–30 pt)`}
+                    type="number"
+                    value={fontSizes[key]}
+                    onChange={value => changeFontSize(key, value)}
+                  />
+                ))}
               </div>
             </div>
 
             <div className="paper-wrap">
-              <article className="paper" style={{ "--cv-scale": fontScale }}>
+              <article
+                className="paper"
+                style={previewStyle}
+              >
                 <h1>{cv.personal.fullName || "Ad Soyad"}</h1>
 
-                {cv.personal.headline && <div className="cv-headline">{cv.personal.headline}</div>}
+                {cv.personal.headline && (
+                  <div className="cv-headline">
+                    {cv.personal.headline}
+                  </div>
+                )}
 
                 <div className="cv-contact">
-                  {[cv.personal.email, cv.personal.phone, cv.personal.city, cv.personal.linkedin, cv.personal.website]
-                    .filter(Boolean).join(" | ")}
+                  {[
+                    cv.personal.email,
+                    cv.personal.phone,
+                    cv.personal.city,
+                    cv.personal.linkedin,
+                    cv.personal.website
+                  ].filter(Boolean).join(" | ")}
                 </div>
 
                 {mode === "student" && (
-                  (cv.student.school || cv.student.department || cv.student.objective) && (
+                  (cv.student.school ||
+                    cv.student.department ||
+                    cv.student.objective) && (
                     <section className="cv-section">
                       <h3>ÖĞRENCİ PROFİLİ</h3>
+
                       <p>
-                        {[cv.student.school, cv.student.grade, cv.student.department,
-                          cv.student.expectedGraduation && `Beklenen mezuniyet: ${cv.student.expectedGraduation}`]
-                          .filter(Boolean).join(" | ")}
+                        {[
+                          cv.student.school,
+                          cv.student.grade,
+                          cv.student.department,
+                          cv.student.expectedGraduation &&
+                            `Beklenen mezuniyet: ${cv.student.expectedGraduation}`
+                        ].filter(Boolean).join(" | ")}
                       </p>
-                      {cv.student.objective && <p>{cv.student.objective}</p>}
+
+                      {cv.student.objective && (
+                        <p>{cv.student.objective}</p>
+                      )}
                     </section>
                   )
                 )}
 
                 {cv.personal.summary && (
                   <section className="cv-section">
-                    <h3>{mode === "student" ? "KISA PROFİL" : "PROFİL"}</h3>
+                    <h3>
+                      {mode === "student" ? "KISA PROFİL" : "PROFİL"}
+                    </h3>
                     <p>{cv.personal.summary}</p>
                   </section>
                 )}
@@ -490,11 +868,19 @@ function App() {
                 {cv.education.some(x => x.school || x.degree) && (
                   <section className="cv-section">
                     <h3>EĞİTİM</h3>
+
                     {cv.education.map((x, i) => (
                       <div className="cv-item" key={i}>
-                        <b>{x.degree}{x.school ? ` — ${x.school}` : ""}</b>
+                        <b>
+                          {x.degree}
+                          {x.school ? ` — ${x.school}` : ""}
+                        </b>
+
                         <div className="cv-meta">
-                          {[x.location, [x.start, x.end].filter(Boolean).join(" – ")].filter(Boolean).join(" | ")}
+                          {[
+                            x.location,
+                            [x.start, x.end].filter(Boolean).join(" – ")
+                          ].filter(Boolean).join(" | ")}
                         </div>
                       </div>
                     ))}
@@ -504,10 +890,15 @@ function App() {
                 {cv.projects.some(x => x.name || x.description) && (
                   <section className="cv-section">
                     <h3>PROJELER</h3>
+
                     {cv.projects.map((x, i) => (
                       <div className="cv-item" key={i}>
                         <b>{x.name}</b>
-                        <div className="cv-meta">{[x.role, x.date].filter(Boolean).join(" | ")}</div>
+
+                        <div className="cv-meta">
+                          {[x.role, x.date].filter(Boolean).join(" | ")}
+                        </div>
+
                         <p>{x.description}</p>
                       </div>
                     ))}
@@ -517,10 +908,15 @@ function App() {
                 {cv.activities.some(x => x.name || x.description) && (
                   <section className="cv-section">
                     <h3>KULÜP VE ETKİNLİKLER</h3>
+
                     {cv.activities.map((x, i) => (
                       <div className="cv-item" key={i}>
                         <b>{x.name}</b>
-                        <div className="cv-meta">{[x.role, x.date].filter(Boolean).join(" | ")}</div>
+
+                        <div className="cv-meta">
+                          {[x.role, x.date].filter(Boolean).join(" | ")}
+                        </div>
+
                         <p>{x.description}</p>
                       </div>
                     ))}
@@ -530,10 +926,14 @@ function App() {
                 {cv.certificates.some(x => x.name) && (
                   <section className="cv-section">
                     <h3>SERTİFİKALAR</h3>
+
                     {cv.certificates.map((x, i) => (
                       <div className="cv-item" key={i}>
                         <b>{x.name}</b>
-                        <div className="cv-meta">{[x.issuer, x.date].filter(Boolean).join(" | ")}</div>
+
+                        <div className="cv-meta">
+                          {[x.issuer, x.date].filter(Boolean).join(" | ")}
+                        </div>
                       </div>
                     ))}
                   </section>
@@ -541,13 +941,26 @@ function App() {
 
                 {cv.experience.some(x => x.role || x.company) && (
                   <section className="cv-section">
-                    <h3>{mode === "student" ? "STAJ VE DENEYİM" : "İŞ DENEYİMİ"}</h3>
+                    <h3>
+                      {mode === "student"
+                        ? "STAJ VE DENEYİM"
+                        : "İŞ DENEYİMİ"}
+                    </h3>
+
                     {cv.experience.map((x, i) => (
                       <div className="cv-item" key={i}>
-                        <b>{x.role}{x.company ? ` — ${x.company}` : ""}</b>
+                        <b>
+                          {x.role}
+                          {x.company ? ` — ${x.company}` : ""}
+                        </b>
+
                         <div className="cv-meta">
-                          {[x.location, [x.start, x.end].filter(Boolean).join(" – ")].filter(Boolean).join(" | ")}
+                          {[
+                            x.location,
+                            [x.start, x.end].filter(Boolean).join(" – ")
+                          ].filter(Boolean).join(" | ")}
                         </div>
+
                         <p>{x.description}</p>
                       </div>
                     ))}
@@ -564,9 +977,14 @@ function App() {
                 {cv.languages.some(x => x.name) && (
                   <section className="cv-section">
                     <h3>DİLLER</h3>
+
                     <p>
-                      {cv.languages.filter(x => x.name)
-                        .map(x => `${x.name}${x.level ? ` (${x.level})` : ""}`).join(" • ")}
+                      {cv.languages
+                        .filter(x => x.name)
+                        .map(x =>
+                          `${x.name}${x.level ? ` (${x.level})` : ""}`
+                        )
+                        .join(" • ")}
                     </p>
                   </section>
                 )}
@@ -575,7 +993,10 @@ function App() {
 
             <div className="preview-note">
               <span>ⓘ</span>
-              <p>Tek sütunlu düzen, standart başlıklar ve metin tabanlı içerik kullanılır. Fotoğraf, ikon ve tablo içermez.</p>
+              <p>
+                Tek sütunlu düzen, standart başlıklar ve metin tabanlı
+                içerik kullanılır. Fotoğraf, ikon ve tablo içermez.
+              </p>
             </div>
           </section>
         </div>
@@ -591,4 +1012,3 @@ function App() {
 }
 
 createRoot(document.getElementById("root")).render(<App />);
-
