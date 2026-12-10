@@ -2404,3 +2404,161 @@ button:disabled {
     flex-basis: 38%;
   }
 }
+
+/* YENİ CV ŞABLON GALERİSİ */
+
+.gallery-sheet {
+  overflow: hidden;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+}
+
+.mock-modern,
+.mock-corporate {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 36% 64%;
+  gap: 0;
+}
+
+.mock-modern-side {
+  background: #263653;
+  padding: 12px 7px;
+}
+
+.mock-modern-side i {
+  display: block;
+  width: 34px;
+  height: 34px;
+  margin: 0 auto 13px;
+  border-radius: 50%;
+  background: #aebbd0;
+}
+
+.mock-modern-side b,
+.mock-corporate-side i,
+.mock-corporate-side b {
+  display: block;
+  height: 4px;
+  margin: 9px 0;
+  border-radius: 4px;
+  background: rgba(255,255,255,.55);
+}
+
+.mock-modern-main,
+.mock-corporate-main {
+  padding: 12px 8px;
+}
+
+.mock-modern-main strong,
+.mock-modern-main i,
+.mock-corporate-main strong,
+.mock-corporate-main i,
+.mock-corporate-main b {
+  display: block;
+  height: 4px;
+  margin: 9px 0;
+  border-radius: 4px;
+  background: #e1e5ed;
+}
+
+.mock-modern-main strong,
+.mock-corporate-main strong {
+  width: 75%;
+  height: 7px;
+  background: #52617e;
+  margin-bottom: 13px;
+}
+
+.mock-minimal,
+.mock-classic {
+  width: 100%;
+  padding: 12px 9px;
+}
+
+.mock-minimal strong,
+.mock-classic strong {
+  display: block;
+  width: 65%;
+  height: 8px;
+  margin: 5px auto 12px;
+  background: #30394b;
+}
+
+.mock-minimal i,
+.mock-classic i {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin: 8px 0;
+  background: #e2e5eb;
+  border-radius: 4px;
+}
+
+.mock-minimal hr,
+.mock-classic hr {
+  border: 0;
+  border-top: 1px solid #aeb5c2;
+  margin: 13px 0;
+}
+
+.mock-minimal b,
+.mock-classic b {
+  display: block;
+  width: 55%;
+  height: 6px;
+  margin-top: 12px;
+  background: #59657b;
+}
+
+.mock-classic strong {
+  width: 75%;
+  background: #3b3b3b;
+}
+
+.mock-creative {
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  border-top: 35px solid #7954bd;
+  background: #fff;
+}
+
+.mock-creative > div {
+  height: 25px;
+  margin: -35px -10px 15px;
+  background: linear-gradient(120deg,#7954bd,#ec4899);
+}
+
+.mock-creative strong,
+.mock-creative b {
+  display: block;
+  width: 65%;
+  height: 6px;
+  margin: 10px 0;
+  background: #6653a8;
+}
+
+.mock-creative i {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin: 7px 0;
+  background: #e4e5ed;
+}
+
+.mock-corporate-side {
+  padding: 10px 7px;
+  background: #e7edf5;
+}
+
+.mock-corporate-side i,
+.mock-corporate-side b {
+  background: #aab7c8;
+}
+
+.mock-corporate-main strong {
+  background: #354e70;
+}
