@@ -175,8 +175,6 @@ function calculateATS(cv, mode) {
   );
 }
 
-/* CV BÖLÜMLERİ */
-
 function CVSection({ title, children, className = "" }) {
   return (
     <section className={`cv-section ${className}`}>
@@ -273,23 +271,47 @@ function CVBuilder() {
     }));
   }
 
+  // FOTOĞRAF YÜKLEME
+  // PDFKit ile uyumluluk için yalnızca JPG ve PNG kabul edilir.
+  // Base64 boyutunun sunucu sınırını aşmaması için 3 MB sınırı kullanılır.
   function handlePhoto(e) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      alert("Lütfen bir resim dosyası seç.");
+    const allowedTypes = ["image/jpeg", "image/png"];
+
+    if (!allowedTypes.includes(file.type)) {
+      alert("Lütfen JPG veya PNG formatında bir fotoğraf seç.");
+      e.target.value = "";
       return;
     }
 
-    if (file.size > 4 * 1024 * 1024) {
-      alert("Fotoğraf en fazla 4 MB olabilir.");
+    if (file.size > 3 * 1024 * 1024) {
+      alert("Fotoğraf en fazla 3 MB olabilir.");
       e.target.value = "";
       return;
     }
 
     const reader = new FileReader();
-    reader.onload = () => setPhoto(String(reader.result || ""));
+
+    reader.onload = () => {
+      const result = String(reader.result || "");
+
+      if (!result.startsWith("data:image/jpeg;base64,") &&
+          !result.startsWith("data:image/png;base64,")) {
+        alert("Fotoğraf okunamadı. Lütfen başka bir JPG veya PNG dosyası dene.");
+        e.target.value = "";
+        return;
+      }
+
+      setPhoto(result);
+    };
+
+    reader.onerror = () => {
+      alert("Fotoğraf okunurken bir hata oluştu.");
+      e.target.value = "";
+    };
+
     reader.readAsDataURL(file);
   }
 
@@ -402,6 +424,8 @@ function CVBuilder() {
     setTab("personal");
   }
 
+  // PDF İNDİRME
+  // Önemli değişiklik: photo artık sunucuya da gönderiliyor.
   async function downloadPDF() {
     setBusy(true);
 
@@ -422,12 +446,21 @@ function CVBuilder() {
           ...cv,
           mode,
           template,
-          fontSizes: pdfFontSizes,
-          photo
+          fontSizes,
+          photo: photo || null
         })
       });
 
-      if (!response.ok) throw new Error("PDF oluşturulamadı.");
+      if (!response.ok) {
+        let message = "PDF oluşturulamadı.";
+        try {
+          const data = await response.json();
+          message = data.error || data.message || message;
+        } catch {
+          // Sunucu JSON hata mesajı döndürmezse varsayılan mesaj kullanılır.
+        }
+        throw new Error(message);
+      }
 
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
@@ -508,8 +541,6 @@ function CVBuilder() {
     ["body", "Normal açıklamalar"],
     ["contact", "İletişim ve küçük bilgiler"]
   ];
-
-  /* CV İÇERİKLERİ */
 
   const contactItems = [
     cv.personal.email,
@@ -855,10 +886,10 @@ function CVBuilder() {
                       )}
                     </div>
                     <label className="field">
-                      <span>Fotoğraf seç (en fazla 4 MB)</span>
+                      <span>Fotoğraf seç (JPG veya PNG, en fazla 3 MB)</span>
                       <input
                         type="file"
-                        accept="image/*"
+                        accept=".jpg,.jpeg,.png,image/jpeg,image/png"
                         onChange={handlePhoto}
                       />
                     </label>
