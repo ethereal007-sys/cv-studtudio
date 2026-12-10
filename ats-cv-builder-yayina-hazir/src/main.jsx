@@ -224,10 +224,10 @@ function CVBuilder() {
   const [skillsText, setSkillsText] = useState(initial.skills.join(", "));
   const [template, setTemplate] = useState("modern");
 
-  // Koyu / açık tema tercihi
+  // Koyu / açık tema
   const [theme, setTheme] = useState(() => {
     try {
-      return localStorage.getItem("cvstudio-theme") || "light";
+      return localStorage.getItem("cvstudio-theme") === "dark" ? "dark" : "light";
     } catch {
       return "light";
     }
@@ -236,9 +236,7 @@ function CVBuilder() {
   useEffect(() => {
     try {
       localStorage.setItem("cvstudio-theme", theme);
-    } catch {
-      // Tarayıcı depolaması kullanılamazsa uygulama çalışmaya devam eder.
-    }
+    } catch {}
   }, [theme]);
 
   const [photo, setPhoto] = useState("");
@@ -699,6 +697,7 @@ function CVBuilder() {
         <a className="brand" href="#">
           <span className="brand-mark">C</span> cv<span>studio</span>
         </a>
+
         <div className="top-actions">
           <span className="secure"><i /> Otomatik önizleme</span>
 
@@ -707,7 +706,7 @@ function CVBuilder() {
             className="mode-option theme-toggle"
             onClick={() => setTheme(current => current === "dark" ? "light" : "dark")}
             aria-label={theme === "dark" ? "Açık moda geç" : "Koyu moda geç"}
-            title={theme === "dark" ? "Açık moda geç" : "Koyu moda geç"}
+            aria-pressed={theme === "dark"}
           >
             {theme === "dark" ? "☀️ Açık mod" : "🌙 Koyu mod"}
           </button>
@@ -832,7 +831,7 @@ function CVBuilder() {
                         padding: 16,
                         border: "1px solid #e2e8f0",
                         borderRadius: 12,
-                        background: "#f8fafc"
+                        background: "var(--surface-soft)"
                       }}>
                         <b style={{ display: "block", marginBottom: 12 }}>Fotoğrafını düzenle</b>
 
@@ -906,14 +905,14 @@ function CVBuilder() {
                           ↺ Düzenlemeyi sıfırla
                         </button>
 
-                        <p style={{ color: "#64748b", fontSize: 11, marginBottom: 0 }}>
+                        <p style={{ color: "var(--muted)", fontSize: 11, marginBottom: 0 }}>
                           Kaydırma çubuklarıyla fotoğrafın çerçevede görünecek bölümünü ayarla.
                           PDF indirirken bu düzenleme uygulanır.
                         </p>
                       </div>
                     )}
 
-                    <p style={{ color: "#64748b", fontSize: 11 }}>
+                    <p style={{ color: "var(--muted)", fontSize: 11 }}>
                       Fotoğraf Modern, Kurumsal ve Yaratıcı şablonlarda görüntülenir.
                     </p>
                   </div>
@@ -1044,7 +1043,7 @@ function CVBuilder() {
               <div className="entry-head">
                 <div>
                   <b>CV şablonunu seç</b>
-                  <p style={{ margin: "5px 0 0", color: "#64748b", fontSize: 12 }}>
+                  <p style={{ margin: "5px 0 0", color: "var(--muted)", fontSize: 12 }}>
                     Her şablon farklı bir sayfa düzeni kullanır.
                   </p>
                 </div>
@@ -1069,7 +1068,7 @@ function CVBuilder() {
               <div className="entry-head">
                 <div>
                   <b>Yazı boyutlarını düzenle</b>
-                  <p style={{ margin: "5px 0 0", color: "#64748b", fontSize: 12 }}>
+                  <p style={{ margin: "5px 0 0", color: "var(--muted)", fontSize: 12 }}>
                     Her yazı grubunun puntosunu ayrı ayrı belirle.
                   </p>
                 </div>
@@ -1221,7 +1220,7 @@ function CVBuilder() {
         <section className="panel" style={{ marginTop: 24, padding: 24, borderRadius: 16 }}>
           <span className="eyebrow">SENİN GÖRÜŞÜN ÖNEMLİ</span>
           <h2 style={{ marginTop: 8 }}>Geri bildirim gönder</h2>
-          <p style={{ color: "#64748b" }}>Bir hata mı buldun, önerin mi var? Bize iletebilirsin.</p>
+          <p style={{ color: "var(--muted)" }}>Bir hata mı buldun, önerin mi var? Bize iletebilirsin.</p>
 
           <form onSubmit={sendFeedback}>
             <label className="field">
@@ -1229,7 +1228,7 @@ function CVBuilder() {
               <select
                 value={feedbackCategory}
                 onChange={e => setFeedbackCategory(e.target.value)}
-                style={{ width: "100%", padding: 12, border: "1px solid #cbd5e1", borderRadius: 9 }}
+                style={{ width: "100%", padding: 12, border: "1px solid var(--border)", borderRadius: 9 }}
               >
                 <option>Hata bildirimi</option>
                 <option>Öneri</option>
@@ -1247,7 +1246,7 @@ function CVBuilder() {
                 rows={5}
                 maxLength={3000}
                 required
-                style={{ width: "100%", boxSizing: "border-box", padding: 12, border: "1px solid #cbd5e1", borderRadius: 9 }}
+                style={{ width: "100%", boxSizing: "border-box", padding: 12, border: "1px solid var(--border)", borderRadius: 9 }}
               />
               <small>{feedbackMessage.length}/3000</small>
             </label>
@@ -1259,7 +1258,7 @@ function CVBuilder() {
                 onChange={e => setFeedbackContact(e.target.value)}
                 placeholder="E-posta veya iletişim bilgisi"
                 maxLength={200}
-                style={{ width: "100%", boxSizing: "border-box", padding: 12, border: "1px solid #cbd5e1", borderRadius: 9 }}
+                style={{ width: "100%", boxSizing: "border-box", padding: 12, border: "1px solid var(--border)", borderRadius: 9 }}
               />
             </label>
 
