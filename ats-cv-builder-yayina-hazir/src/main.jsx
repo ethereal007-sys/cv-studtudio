@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -196,6 +196,13 @@ function CVBuilder() {
   const [chatInput, setChatInput] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
 
+  // GERİ BİLDİRİM DURUMLARI
+  const [feedbackCategory, setFeedbackCategory] = useState("Hata bildirimi");
+  const [feedbackMessage, setFeedbackMessage] = useState("");
+  const [feedbackContact, setFeedbackContact] = useState("");
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [feedbackResult, setFeedbackResult] = useState("");
+
   const atsScore = useMemo(
     () => calculateATS(cv, mode),
     [cv, mode]
@@ -273,6 +280,48 @@ function CVBuilder() {
         .map(s => s.trim())
         .filter(Boolean)
     }));
+  }
+
+  // GERİ BİLDİRİM GÖNDER
+  async function sendFeedback(e) {
+    e.preventDefault();
+
+    if (feedbackMessage.trim().length < 5) {
+      setFeedbackResult("Mesaj en az 5 karakter olmalı.");
+      return;
+    }
+
+    setFeedbackBusy(true);
+    setFeedbackResult("");
+
+    try {
+      const response = await fetch("/api/feedback", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          category: feedbackCategory,
+          message: feedbackMessage.trim(),
+          contact: feedbackContact.trim() || null
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Geri bildirim gönderilemedi.");
+      }
+
+      setFeedbackResult("Geri bildirimin başarıyla gönderildi. Teşekkür ederiz!");
+      setFeedbackMessage("");
+      setFeedbackContact("");
+      setFeedbackCategory("Hata bildirimi");
+    } catch (error) {
+      setFeedbackResult(error.message);
+    } finally {
+      setFeedbackBusy(false);
+    }
   }
 
   async function sendChat() {
@@ -1077,6 +1126,103 @@ function CVBuilder() {
           </div>
         </section>
 
+        {/* KULLANICI GERİ BİLDİRİM ALANI */}
+        <section
+          className="panel"
+          style={{
+            marginTop: 24,
+            padding: 24,
+            borderRadius: 16
+          }}
+        >
+          <span className="eyebrow">SENİN GÖRÜŞÜN ÖNEMLİ</span>
+          <h2 style={{ marginTop: 8 }}>Geri bildirim gönder</h2>
+          <p style={{ color: "#64748b" }}>
+            Bir hata mı buldun, önerin mi var? Bize iletebilirsin.
+          </p>
+
+          <form onSubmit={sendFeedback}>
+            <label className="field">
+              <span>Geri bildirim türü</span>
+              <select
+                value={feedbackCategory}
+                onChange={e => setFeedbackCategory(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: 12,
+                  border: "1px solid #cbd5e1",
+                  borderRadius: 9
+                }}
+              >
+                <option>Hata bildirimi</option>
+                <option>Öneri</option>
+                <option>Şikâyet</option>
+                <option>Diğer</option>
+              </select>
+            </label>
+
+            <label className="field" style={{ marginTop: 14 }}>
+              <span>Mesajın</span>
+              <textarea
+                value={feedbackMessage}
+                onChange={e => setFeedbackMessage(e.target.value)}
+                placeholder="Görüşünü veya karşılaştığın sorunu yaz..."
+                rows={5}
+                maxLength={3000}
+                required
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  padding: 12,
+                  border: "1px solid #cbd5e1",
+                  borderRadius: 9
+                }}
+              />
+              <small>{feedbackMessage.length}/3000</small>
+            </label>
+
+            <label className="field" style={{ marginTop: 14 }}>
+              <span>İletişim bilgisi (isteğe bağlı)</span>
+              <input
+                value={feedbackContact}
+                onChange={e => setFeedbackContact(e.target.value)}
+                placeholder="E-posta veya iletişim bilgisi"
+                maxLength={200}
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  padding: 12,
+                  border: "1px solid #cbd5e1",
+                  borderRadius: 9
+                }}
+              />
+            </label>
+
+            {feedbackResult && (
+              <p
+                role="status"
+                style={{
+                  color: feedbackResult.includes("başarıyla")
+                    ? "#15803d"
+                    : "#dc2626",
+                  marginTop: 12
+                }}
+              >
+                {feedbackResult}
+              </p>
+            )}
+
+            <button
+              className="primary"
+              type="submit"
+              disabled={feedbackBusy || feedbackMessage.trim().length < 5}
+              style={{ marginTop: 14 }}
+            >
+              {feedbackBusy ? "Gönderiliyor…" : "Geri bildirimi gönder"}
+            </button>
+          </form>
+        </section>
+
         <footer className="site-footer">
           <span>CV Studio</span>
           <span>Basit. Profesyonel. ATS dostu.</span>
@@ -1104,9 +1250,13 @@ function AppRouter() {
   const [loading, setLoading] = useState(false);
   const [adminVerified, setAdminVerified] = useState(false);
 
+  // ADMIN GERİ BİLDİRİM DURUMLARI
+  const [feedbackItems, setFeedbackItems] = useState([]);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+
   const adminPage = window.location.pathname === "/admin";
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (adminPage) {
       setChecking(false);
       return;
@@ -1166,6 +1316,40 @@ function AppRouter() {
     return data;
   }
 
+  // ADMIN GERİ BİLDİRİMLERİNİ GETİR
+  async function loadFeedback() {
+    setFeedbackLoading(true);
+
+    try {
+      const data = await adminRequest("/api/admin/feedback");
+      setFeedbackItems(data.feedback || []);
+    } catch (err) {
+      setAdminError(err.message);
+    } finally {
+      setFeedbackLoading(false);
+    }
+  }
+
+  // GERİ BİLDİRİM DURUMUNU GÜNCELLE
+  async function updateFeedbackStatus(id, status) {
+    setFeedbackLoading(true);
+    setAdminError("");
+
+    try {
+      await adminRequest(
+        `/api/admin/feedback/${id}`,
+        "PATCH",
+        { status }
+      );
+
+      await loadFeedback();
+    } catch (err) {
+      setAdminError(err.message);
+    } finally {
+      setFeedbackLoading(false);
+    }
+  }
+
   async function loadCodes() {
     setLoading(true);
     setAdminError("");
@@ -1174,6 +1358,7 @@ function AppRouter() {
       const data = await adminRequest("/api/admin/codes");
       setCodes(data.codes || []);
       setAdminVerified(true);
+      await loadFeedback();
     } catch (err) {
       setAdminError(err.message);
       setAdminVerified(false);
@@ -1387,6 +1572,133 @@ function AppRouter() {
                     >
                       İptal et
                     </button>
+                  </div>
+                </div>
+              ))}
+
+              {/* ADMIN GERİ BİLDİRİM LİSTESİ */}
+              <hr style={{ margin: "30px 0" }} />
+
+              <div style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 10
+              }}>
+                <div>
+                  <h2>Geri bildirimler</h2>
+                  <p style={{ color: "#64748b" }}>
+                    Kullanıcılardan gelen hata bildirimleri ve öneriler.
+                  </p>
+                </div>
+
+                <button
+                  style={{
+                    ...buttonStyle,
+                    width: "auto",
+                    padding: "10px 16px"
+                  }}
+                  onClick={loadFeedback}
+                  disabled={feedbackLoading}
+                >
+                  {feedbackLoading ? "Yükleniyor…" : "Geri bildirimleri yenile"}
+                </button>
+              </div>
+
+              <p>
+                Toplam geri bildirim: <b>{feedbackItems.length}</b>
+              </p>
+
+              {feedbackItems.length === 0 && !feedbackLoading && (
+                <p style={{
+                  padding: 18,
+                  background: "#f8fafc",
+                  borderRadius: 10,
+                  color: "#64748b"
+                }}>
+                  Henüz geri bildirim gönderilmemiş.
+                </p>
+              )}
+
+              {feedbackItems.map(item => (
+                <div
+                  key={item.id}
+                  style={{
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 12,
+                    padding: 16,
+                    marginTop: 12,
+                    background: "#fff"
+                  }}
+                >
+                  <div style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 10
+                  }}>
+                    <b>{item.category}</b>
+                    <span style={{
+                      fontSize: 12,
+                      padding: "5px 9px",
+                      borderRadius: 20,
+                      background:
+                        item.status === "Çözüldü" ? "#dcfce7" :
+                        item.status === "Okundu" ? "#dbeafe" :
+                        "#fef3c7",
+                      color:
+                        item.status === "Çözüldü" ? "#166534" :
+                        item.status === "Okundu" ? "#1d4ed8" :
+                        "#92400e"
+                    }}>
+                      {item.status}
+                    </span>
+                  </div>
+
+                  <p style={{
+                    whiteSpace: "pre-wrap",
+                    overflowWrap: "anywhere",
+                    margin: "12px 0"
+                  }}>
+                    {item.message}
+                  </p>
+
+                  {item.contact && (
+                    <p style={{ color: "#475569", fontSize: 13 }}>
+                      İletişim: {item.contact}
+                    </p>
+                  )}
+
+                  <small style={{ color: "#64748b" }}>
+                    {item.created_at
+                      ? new Date(item.created_at).toLocaleString("tr-TR")
+                      : ""}
+                  </small>
+
+                  <div style={{
+                    display: "flex",
+                    gap: 8,
+                    flexWrap: "wrap",
+                    marginTop: 14
+                  }}>
+                    {["Yeni", "Okundu", "Çözüldü"].map(status => (
+                      <button
+                        key={status}
+                        disabled={feedbackLoading || item.status === status}
+                        onClick={() => updateFeedbackStatus(item.id, status)}
+                        style={{
+                          padding: "8px 12px",
+                          border: "1px solid #cbd5e1",
+                          borderRadius: 8,
+                          background: item.status === status ? "#e2e8f0" : "#fff",
+                          cursor: "pointer"
+                        }}
+                      >
+                        {status}
+                      </button>
+                    ))}
                   </div>
                 </div>
               ))}
