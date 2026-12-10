@@ -180,7 +180,7 @@ function CVBuilder() {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       alert(error.message || "PDF indirilirken bir hata oluştu.");
     } finally {
@@ -477,73 +477,101 @@ function CVBuilder() {
   const renderCVPreview = () => {
     const p = cv.personal;
     const contact = [p.email, p.phone, p.city, p.linkedin, p.website].filter(Boolean);
-    const skills = renderPreviewSection("YETENEKLER", <div className="cv-skills">{cv.skills.map((skill, i) => <span key={i}>{skill}</span>)}</div>);
-    const languages = renderPreviewSection("DİLLER", cv.languages.map((language, i) => <div className="cv-language" key={i}><b>{language.name}</b><span>{language.level}</span></div>));
+
+    const skills = cv.skills.length
+      ? renderPreviewSection("YETENEKLER", <div className="cv-skills">{cv.skills.map((skill, i) => <span key={i}>{skill}</span>)}</div>)
+      : null;
+
+    const languages = cv.languages.length
+      ? renderPreviewSection("DİLLER", cv.languages.map((language, i) => <div className="cv-language" key={i}><b>{language.name}</b><span>{language.level}</span></div>))
+      : null;
 
     const sections = (
       <>
-        {renderPreviewSection("HAKKIMDA", <p>{p.summary || "Kendinden kısaca bahset."}</p>)}
-        {mode === "student" && renderPreviewSection("ÖĞRENCİ BİLGİLERİ", <>
-          {cv.student.school && <p>{cv.student.school}</p>}
-          {cv.student.department && <p>{cv.student.department}</p>}
-          {cv.student.grade && <p>{cv.student.grade}</p>}
-          {cv.student.expectedGraduation && <p>Mezuniyet: {cv.student.expectedGraduation}</p>}
-          {cv.student.objective && <p>{cv.student.objective}</p>}
-        </>)}
-        {renderPreviewSection("EĞİTİM", cv.education.map((item, i) => <div className="cv-item" key={i}><b>{item.school}</b><div>{item.degree} {item.department}</div><div className="cv-meta">{item.startDate} {item.endDate && `- ${item.endDate}`}</div><p>{item.description}</p></div>))}
-        {renderPreviewSection("DENEYİM", cv.experience.map((item, i) => <div className="cv-item" key={i}><b>{item.position}</b><div>{item.company}</div><div className="cv-meta">{item.startDate} {item.endDate && `- ${item.endDate}`}</div><p>{item.description}</p></div>))}
-        {renderPreviewSection("PROJELER", cv.projects.map((item, i) => <div className="cv-item" key={i}><b>{item.name}</b><div className="cv-meta">{item.role} {item.date}</div><p>{item.description}</p></div>))}
-        {renderPreviewSection("AKTİVİTELER", cv.activities.map((item, i) => <div className="cv-item" key={i}><b>{item.name}</b><div>{item.organization}</div><div className="cv-meta">{item.date}</div><p>{item.description}</p></div>))}
-        {renderPreviewSection("SERTİFİKALAR", cv.certificates.map((item, i) => <div className="cv-item" key={i}><b>{item.name}</b><div>{item.institution}</div><div className="cv-meta">{item.date}</div></div>))}
+        {p.summary && renderPreviewSection("HAKKIMDA", <p>{p.summary}</p>)}
+        {mode === "student" && (cv.student.school || cv.student.department || cv.student.grade || cv.student.objective) &&
+          renderPreviewSection("ÖĞRENCİ BİLGİLERİ", <>
+            {cv.student.school && <p>{cv.student.school}</p>}
+            {cv.student.department && <p>{cv.student.department}</p>}
+            {cv.student.grade && <p>{cv.student.grade}</p>}
+            {cv.student.expectedGraduation && <p>Mezuniyet: {cv.student.expectedGraduation}</p>}
+            {cv.student.objective && <p>{cv.student.objective}</p>}
+          </>)}
+        {cv.education.length > 0 && renderPreviewSection("EĞİTİM", cv.education.map((item, i) => <div className="cv-item" key={i}><b>{item.school}</b><div>{item.degree} {item.department}</div><div className="cv-meta">{item.startDate} {item.endDate && `- ${item.endDate}`}</div><p>{item.description}</p></div>))}
+        {cv.experience.length > 0 && renderPreviewSection("DENEYİM", cv.experience.map((item, i) => <div className="cv-item" key={i}><b>{item.position}</b><div>{item.company}</div><div className="cv-meta">{item.startDate} {item.endDate && `- ${item.endDate}`}</div><p>{item.description}</p></div>))}
+        {cv.projects.length > 0 && renderPreviewSection("PROJELER", cv.projects.map((item, i) => <div className="cv-item" key={i}><b>{item.name}</b><div className="cv-meta">{item.role} {item.date}</div><p>{item.description}</p></div>))}
+        {cv.activities.length > 0 && renderPreviewSection("AKTİVİTELER", cv.activities.map((item, i) => <div className="cv-item" key={i}><b>{item.name}</b><div>{item.organization}</div><div className="cv-meta">{item.date}</div><p>{item.description}</p></div>))}
+        {cv.certificates.length > 0 && renderPreviewSection("SERTİFİKALAR", cv.certificates.map((item, i) => <div className="cv-item" key={i}><b>{item.name}</b><div>{item.institution}</div><div className="cv-meta">{item.date}</div></div>))}
       </>
     );
 
-    const photoElement = photo ? <img src={photo} alt="Profil" /> : <div className="cv-photo-placeholder">Fotoğraf</div>;
+    const photoStyle = {
+      width: 90,
+      height: 90,
+      objectFit: "cover",
+      display: "block",
+    };
+
+    const sharedPaper = {
+      boxSizing: "border-box",
+      width: "100%",
+      maxWidth: 600,
+      minWidth: 0,
+      margin: "0 auto",
+      background: "#fff",
+      color: "#263044",
+      overflow: "hidden",
+    };
 
     if (template === "minimal") {
       return (
-        <div className="paper cv-single-column cv-template-minimal" data-template="minimal" style={{ padding: "34px 38px", color: "#303744", background: "#fff" }}>
+        <div className="paper cv-single-column cv-template-minimal" data-template="minimal" style={{ ...sharedPaper, display: "block", padding: "34px 38px" }}>
           <header style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", paddingBottom: 22, marginBottom: 22 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-              {photo && <img src={photo} alt="Profil" style={{ width: 68, height: 68, borderRadius: "50%", objectFit: "cover" }} />}
-              <div><h1 style={{ fontSize: 27, fontWeight: 600, margin: 0 }}>{p.fullName || "Ad Soyad"}</h1><div className="cv-headline" style={{ color: "#64748b", marginTop: 5 }}>{p.headline}</div></div>
+            <div style={{ display: "flex", alignItems: "center", gap: 18, minWidth: 0 }}>
+              {photo && <img src={photo} alt="Profil" style={{ ...photoStyle, width: 68, height: 68, borderRadius: "50%", flexShrink: 0 }} />}
+              <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                <h1 style={{ fontSize: 27, fontWeight: 600, margin: 0 }}>{p.fullName || "Ad Soyad"}</h1>
+                <div className="cv-headline" style={{ color: "#64748b", marginTop: 5 }}>{p.headline}</div>
+              </div>
             </div>
-            <div className="cv-contact" style={{ marginTop: 16, color: "#64748b", fontSize: 9 }}>{contact.join("  •  ")}</div>
+            <div className="cv-contact" style={{ marginTop: 16, color: "#64748b", fontSize: 9, overflowWrap: "anywhere" }}>{contact.join("  •  ")}</div>
           </header>
-          <main className="cv-main" style={{ padding: 0 }}>{sections}{skills}{languages}</main>
+          <main className="cv-main" style={{ padding: 0, minWidth: 0 }}>{sections}{skills}{languages}</main>
         </div>
       );
     }
 
     if (template === "classic") {
       return (
-        <div className="paper cv-classic-layout" data-template="classic" style={{ padding: "36px 40px", background: "#fff", color: "#282828", fontFamily: "Georgia, serif" }}>
+        <div className="paper cv-classic-layout" data-template="classic" style={{ ...sharedPaper, display: "block", padding: "36px 40px", color: "#282828", fontFamily: "Georgia, serif" }}>
           <header style={{ textAlign: "center", borderBottom: "2px solid #343434", paddingBottom: 19, marginBottom: 24 }}>
             <h1 style={{ fontSize: 28, letterSpacing: 1.5, margin: "0 0 8px", textTransform: "uppercase" }}>{p.fullName || "Ad Soyad"}</h1>
             <div style={{ fontSize: 12, fontStyle: "italic", marginBottom: 12 }}>{p.headline}</div>
-            <div style={{ fontSize: 9, lineHeight: 1.8 }}>{contact.join("  |  ")}</div>
+            <div style={{ fontSize: 9, lineHeight: 1.8, overflowWrap: "anywhere" }}>{contact.join("  |  ")}</div>
           </header>
-          <main className="cv-main" style={{ padding: 0 }}>
-            {sections}
-            {skills}
-            {languages}
-          </main>
+          <main className="cv-main" style={{ padding: 0, minWidth: 0 }}>{sections}{skills}{languages}</main>
         </div>
       );
     }
 
     if (template === "creative") {
       return (
-        <div className="paper cv-creative-layout" data-template="creative" style={{ background: "#fff", color: "#263044" }}>
-          <header style={{ background: "linear-gradient(125deg,#4935a8,#8b5cf6 65%,#ec4899)", color: "#fff", padding: "28px 26px", display: "flex", gap: 18, alignItems: "center" }}>
-            <div style={{ width: 76, height: 76, flexShrink: 0, borderRadius: 18, overflow: "hidden", background: "rgba(255,255,255,.2)", display: "grid", placeItems: "center" }}>
-              {photo ? <img src={photo} alt="Profil" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 25 }}>✦</span>}
+        <div className="paper cv-creative-layout" data-template="creative" style={{ ...sharedPaper, display: "block" }}>
+          <header style={{ background: "linear-gradient(125deg,#4935a8,#8b5cf6 65%,#ec4899)", color: "#fff", padding: "28px 26px", display: "flex", gap: 18, alignItems: "center", minWidth: 0 }}>
+            <div style={{ width: 76, height: 76, flex: "0 0 76px", borderRadius: 18, overflow: "hidden", background: "rgba(255,255,255,.2)", display: "grid", placeItems: "center" }}>
+              {photo ? <img src={photo} alt="Profil" style={{ ...photoStyle, width: "100%", height: "100%" }} /> : <span style={{ fontSize: 25 }}>✦</span>}
             </div>
-            <div><h1 style={{ margin: 0, fontSize: 25 }}>{p.fullName || "Ad Soyad"}</h1><div style={{ marginTop: 5, opacity: .9 }}>{p.headline}</div><div style={{ fontSize: 9, marginTop: 10, lineHeight: 1.7 }}>{[p.email, p.phone, p.city].filter(Boolean).join("  •  ")}</div></div>
+            <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+              <h1 style={{ margin: 0, fontSize: 25 }}>{p.fullName || "Ad Soyad"}</h1>
+              <div style={{ marginTop: 5, opacity: .9 }}>{p.headline}</div>
+              <div style={{ fontSize: 9, marginTop: 10, lineHeight: 1.7 }}>{[p.email, p.phone, p.city].filter(Boolean).join("  •  ")}</div>
+            </div>
           </header>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 155px", gap: 0 }}>
-            <main className="cv-main" style={{ padding: "22px 24px" }}>{sections}</main>
-            <aside style={{ background: "#f4efff", padding: "22px 14px", borderLeft: "4px solid #8b5cf6" }}>
+          <div style={{ display: "flex", flexDirection: "row", alignItems: "stretch", minWidth: 0 }}>
+            <main className="cv-main" style={{ boxSizing: "border-box", width: "66%", flex: "1 1 66%", minWidth: 0, padding: "22px 24px" }}>
+              {sections}
+            </main>
+            <aside style={{ boxSizing: "border-box", width: "34%", flex: "0 0 34%", minWidth: 0, background: "#f4efff", padding: "22px 14px", borderLeft: "4px solid #8b5cf6", overflowWrap: "anywhere" }}>
               {skills}
               {languages}
               {contact.slice(3).map((x, i) => <p key={i} style={{ fontSize: 9, overflowWrap: "anywhere" }}>{x}</p>)}
@@ -554,21 +582,77 @@ function CVBuilder() {
     }
 
     const corporate = template === "corporate";
+
     return (
-      <div className={`paper cv-two-column ${corporate ? "cv-template-corporate" : "cv-template-modern"}`} data-template={template} style={{ display: "grid", gridTemplateColumns: corporate ? "34% 66%" : "36% 64%", background: "#fff", color: "#263044" }}>
-        <aside className="cv-sidebar" style={{ background: corporate ? "#eaf0f5" : "#17243b", color: corporate ? "#26364a" : "#fff", padding: "25px 17px" }}>
-          <div className="cv-profile-photo" style={{ width: 92, height: 92, borderRadius: corporate ? 12 : "50%", overflow: "hidden", margin: "0 auto 17px", background: corporate ? "#d5dee8" : "#293c59", display: "grid", placeItems: "center" }}>
-            {photo ? <img src={photo} alt="Profil" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 10 }}>Fotoğraf</span>}
+      <div
+        className={`paper cv-two-column ${corporate ? "cv-template-corporate" : "cv-template-modern"}`}
+        data-template={template}
+        style={{
+          ...sharedPaper,
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "stretch",
+        }}
+      >
+        <aside
+          className="cv-sidebar"
+          style={{
+            boxSizing: "border-box",
+            background: corporate ? "#eaf0f5" : "#17243b",
+            color: corporate ? "#26364a" : "#fff",
+            padding: "25px 17px",
+            width: corporate ? "34%" : "36%",
+            flex: corporate ? "0 0 34%" : "0 0 36%",
+            minWidth: 0,
+            overflowWrap: "anywhere",
+          }}
+        >
+          <div className="cv-profile-photo" style={{
+            width: 92,
+            height: 92,
+            maxWidth: "100%",
+            borderRadius: corporate ? 12 : "50%",
+            overflow: "hidden",
+            margin: "0 auto 17px",
+            background: corporate ? "#d5dee8" : "#293c59",
+            display: "grid",
+            placeItems: "center",
+          }}>
+            {photo
+              ? <img src={photo} alt="Profil" style={{ ...photoStyle, width: "100%", height: "100%" }} />
+              : <span style={{ fontSize: 10 }}>Fotoğraf</span>}
           </div>
-          <h1 style={{ fontSize: corporate ? 20 : 23, lineHeight: 1.2, overflowWrap: "anywhere", color: "inherit" }}>{p.fullName || "Ad Soyad"}</h1>
-          <div className="cv-headline" style={{ color: corporate ? "#52677e" : "#c5d2e5" }}>{p.headline}</div>
+
+          <h1 style={{ fontSize: corporate ? 20 : 23, lineHeight: 1.2, overflowWrap: "anywhere", color: "inherit" }}>
+            {p.fullName || "Ad Soyad"}
+          </h1>
+          <div className="cv-headline" style={{ color: corporate ? "#52677e" : "#c5d2e5", overflowWrap: "anywhere" }}>
+            {p.headline}
+          </div>
+
           <div className="cv-sidebar-contact" style={{ marginTop: 20 }}>
-            {contact.map((value, i) => <p key={i} style={{ color: "inherit", overflowWrap: "anywhere", fontSize: 9 }}>{value}</p>)}
+            {contact.map((value, i) => (
+              <p key={i} style={{ color: "inherit", overflowWrap: "anywhere", fontSize: 9 }}>{value}</p>
+            ))}
           </div>
+
           {skills && <div style={{ marginTop: 20 }}>{skills}</div>}
           {languages && <div style={{ marginTop: 18 }}>{languages}</div>}
         </aside>
-        <main className="cv-main" style={{ padding: "25px 22px", minWidth: 0 }}>{sections}</main>
+
+        <main
+          className="cv-main"
+          style={{
+            boxSizing: "border-box",
+            width: corporate ? "66%" : "64%",
+            flex: "1 1 0%",
+            minWidth: 0,
+            padding: "25px 22px",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {sections}
+        </main>
       </div>
     );
   };
