@@ -11,18 +11,16 @@ const app = express();
 
 app.set("trust proxy", 1);
 app.use(cors());
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "6mb" }));
 
 const clean = (value, max = 4000) =>
   String(value ?? "").trim().slice(0, max);
 
 const dateRange = (start, end) =>
-  [clean(start, 40), clean(end, 40)]
-    .filter(Boolean)
-    .join(" – ");
+  [clean(start, 40), clean(end, 40)].filter(Boolean).join(" – ");
 
 // --------------------------------------------------
-// GENEL İSTEK SINIRLAMA
+// İSTEK SINIRLAMA
 // --------------------------------------------------
 
 const requestCounts = new Map();
@@ -35,7 +33,7 @@ const rateLimit = (req, res, next) => {
   if (!limit || now > limit.resetAt) {
     requestCounts.set(ip, {
       count: 1,
-      resetAt: now + 60 * 1000,
+      resetAt: now + 60000,
     });
     return next();
   }
@@ -51,7 +49,7 @@ const rateLimit = (req, res, next) => {
 };
 
 // --------------------------------------------------
-// SUPABASE BAĞLANTISI
+// SUPABASE
 // --------------------------------------------------
 
 const SUPABASE_URL = clean(process.env.SUPABASE_URL, 300)
@@ -113,10 +111,7 @@ async function supabaseRequest(endpoint, options = {}) {
 }
 
 const sha256 = (value) =>
-  crypto
-    .createHash("sha256")
-    .update(value)
-    .digest("hex");
+  crypto.createHash("sha256").update(value).digest("hex");
 
 const makeAccessCode = () =>
   crypto.randomBytes(6).toString("hex").toUpperCase();
@@ -129,9 +124,8 @@ const COOKIE_NAME = "cv_device";
 
 const getCookie = (req, name) => {
   const cookieHeader = req.headers.cookie || "";
-  const cookies = cookieHeader.split(";");
 
-  for (const cookie of cookies) {
+  for (const cookie of cookieHeader.split(";")) {
     const separator = cookie.indexOf("=");
 
     if (separator === -1) continue;
@@ -152,8 +146,7 @@ const getCookie = (req, name) => {
 };
 
 const setDeviceCookie = (res, token) => {
-  const secure =
-    process.env.NODE_ENV === "production";
+  const secure = process.env.NODE_ENV === "production";
 
   const cookie = [
     `${COOKIE_NAME}=${encodeURIComponent(token)}`,
@@ -162,9 +155,7 @@ const setDeviceCookie = (res, token) => {
     "Path=/",
     "Max-Age=31536000",
     secure ? "Secure" : "",
-  ]
-    .filter(Boolean)
-    .join("; ");
+  ].filter(Boolean).join("; ");
 
   res.setHeader("Set-Cookie", cookie);
 };
@@ -181,7 +172,7 @@ const getDeviceToken = (req, res) => {
 };
 
 // --------------------------------------------------
-// ERİŞİM KODU KONTROLÜ
+// ERİŞİM KODU
 // --------------------------------------------------
 
 async function findCodeByHash(codeHash) {
@@ -212,12 +203,6 @@ async function findCodeByDevice(deviceHash) {
 
   return rows[0] || null;
 }
-
-// --------------------------------------------------
-// KORUMALI API ERİŞİM KONTROLÜ
-// ÖNEMLİ: Fonksiyon bildirim olarak tanımlandı.
-// Böylece aşağıdaki rotalardan önce kullanılabilir.
-// --------------------------------------------------
 
 async function requireAccess(req, res, next) {
   try {
@@ -398,7 +383,7 @@ const requireAdmin = (req, res, next) => {
 };
 
 // --------------------------------------------------
-// 50 ERİŞİM KODU OLUŞTUR
+// ERİŞİM KODLARI OLUŞTUR
 // --------------------------------------------------
 
 app.post(
@@ -508,9 +493,7 @@ app.post(
         `access_codes?${query.toString()}`,
         {
           method: "PATCH",
-          body: {
-            is_active: false,
-          },
+          body: { is_active: false },
         }
       );
 
@@ -576,10 +559,9 @@ app.post(
 );
 
 // --------------------------------------------------
-// GERİ BİLDİRİM SİSTEMİ
+// GERİ BİLDİRİM
 // --------------------------------------------------
 
-// Kullanıcı geri bildirim gönderir
 app.post(
   "/api/feedback",
   rateLimit,
@@ -638,7 +620,6 @@ app.post(
   }
 );
 
-// Yönetici geri bildirimleri görüntüler
 app.get(
   "/api/admin/feedback",
   rateLimit,
@@ -665,7 +646,6 @@ app.get(
   }
 );
 
-// Yönetici geri bildirim durumunu değiştirir
 app.patch(
   "/api/admin/feedback/:id",
   rateLimit,
@@ -714,7 +694,7 @@ app.patch(
 );
 
 // --------------------------------------------------
-// ÜCRETSİZ METİN DÜZENLEME
+// METİN DÜZENLEME
 // --------------------------------------------------
 
 const improveText = (kind, input) => {
@@ -748,7 +728,7 @@ const improveText = (kind, input) => {
 };
 
 // --------------------------------------------------
-// ÜCRETSİZ CV ASİSTANI
+// CV ASİSTANI
 // --------------------------------------------------
 
 const getAssistantReply = (message) => {
@@ -808,10 +788,6 @@ const getAssistantReply = (message) => {
   return "Bu konuda sana genel CV önerileri sunabilirim. Daha iyi yardımcı olabilmem için CV'nin hangi bölümüyle ilgili olduğunu biraz daha açık anlatabilirsin. Örneğin profil özeti, yetenekler, eğitim, projeler veya staj başvurusu.";
 };
 
-// --------------------------------------------------
-// KORUMALI METİN DÜZENLEME API
-// --------------------------------------------------
-
 app.post(
   "/api/ai/improve",
   rateLimit,
@@ -839,10 +815,6 @@ app.post(
     }
   }
 );
-
-// --------------------------------------------------
-// KORUMALI CV ASİSTANI API
-// --------------------------------------------------
 
 app.post(
   "/api/ai/chat",
@@ -922,7 +894,59 @@ const getFontSizes = (input = {}) => {
 };
 
 // --------------------------------------------------
-// KORUMALI PDF OLUŞTURMA
+// PDF ŞABLON RENKLERİ
+// --------------------------------------------------
+
+const pdfThemes = {
+  modern: {
+    primary: "#172D4B",
+    accent: "#4C8DCE",
+    text: "#202938",
+    muted: "#667085",
+    sidebar: "#172D4B",
+    sidebarText: "#FFFFFF",
+    light: "#EAF1F8",
+  },
+  minimal: {
+    primary: "#202938",
+    accent: "#98A2B3",
+    text: "#202938",
+    muted: "#667085",
+    sidebar: "#FFFFFF",
+    sidebarText: "#202938",
+    light: "#F5F6F8",
+  },
+  classic: {
+    primary: "#26364A",
+    accent: "#9B8058",
+    text: "#202938",
+    muted: "#667085",
+    sidebar: "#FFFFFF",
+    sidebarText: "#202938",
+    light: "#F4F1EB",
+  },
+  creative: {
+    primary: "#663D9B",
+    accent: "#E69B54",
+    text: "#29243A",
+    muted: "#716A80",
+    sidebar: "#F1EAFE",
+    sidebarText: "#39265A",
+    light: "#F8F4FF",
+  },
+  corporate: {
+    primary: "#243B53",
+    accent: "#3D8291",
+    text: "#243B53",
+    muted: "#627D98",
+    sidebar: "#EAF1F7",
+    sidebarText: "#243B53",
+    light: "#F2F6FA",
+  },
+};
+
+// --------------------------------------------------
+// PDF OLUŞTURMA
 // --------------------------------------------------
 
 app.post(
@@ -933,17 +957,32 @@ app.post(
     try {
       const cv = req.body || {};
       const personal = cv.personal || {};
+      const student = cv.student || {};
       const sizes = getFontSizes(cv.fontSizes);
+
+      const allowedTemplates = [
+        "modern",
+        "minimal",
+        "classic",
+        "creative",
+        "corporate",
+      ];
+
+      const template = allowedTemplates.includes(cv.template)
+        ? cv.template
+        : "modern";
+
+      const theme = pdfThemes[template];
 
       const fullName = clean(personal.fullName, 120) || "CV";
 
       const safeFileName =
-        fullName.toLowerCase()
+        fullName
+          .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-|-$/g, "") || "resume";
 
       res.setHeader("Content-Type", "application/pdf");
-
       res.setHeader(
         "Content-Disposition",
         `attachment; filename="cv-${safeFileName}.pdf"`
@@ -952,21 +991,19 @@ app.post(
       const doc = new PDFDocument({
         size: "A4",
         margins: {
-          top: 48,
-          bottom: 48,
-          left: 56,
-          right: 56,
+          top: 42,
+          bottom: 42,
+          left: 48,
+          right: 48,
         },
         info: {
           Title: `${fullName} - CV`,
           Author: fullName,
-          Subject: "ATS uyumlu özgeçmiş",
+          Subject: "Özgeçmiş",
         },
       });
 
       doc.pipe(res);
-
-      const width = 483;
 
       doc.registerFont(
         "CV-Regular",
@@ -978,270 +1015,674 @@ app.post(
         path.join(__dirname, "fonts", "DejaVuSans-Bold.ttf")
       );
 
-      const line = (text, opts = {}) => {
-        const value = clean(text);
+      const pageWidth = 595.28;
+      const pageHeight = 841.89;
+      const margin = 48;
+      const usableWidth = pageWidth - margin * 2;
 
-        if (!value) return;
+      const twoColumn = [
+        "modern",
+        "creative",
+        "corporate",
+      ].includes(template);
 
-        const size = sizes[opts.kind || "body"];
+      const isMinimal = template === "minimal";
+      const isClassic = template === "classic";
+
+      let mainX = margin;
+      let mainWidth = usableWidth;
+      let mainY = 48;
+      let sidebarX = margin;
+      let sidebarWidth = 0;
+      let sidebarY = 0;
+      let firstPage = true;
+
+      if (twoColumn) {
+        sidebarWidth = template === "modern" ? 165 : 155;
+        mainX = margin + sidebarWidth + 24;
+        mainWidth = pageWidth - margin - mainX;
+        sidebarX = margin;
+      }
+
+      const font = (bold = false) =>
+        bold ? "CV-Bold" : "CV-Regular";
+
+      const addText = (
+        value,
+        x,
+        y,
+        width,
+        size = sizes.body,
+        options = {}
+      ) => {
+        const text = clean(value);
+
+        if (!text) return y;
 
         doc
-          .font(opts.bold ? "CV-Bold" : "CV-Regular")
+          .font(font(Boolean(options.bold)))
           .fontSize(size)
-          .fillColor("#20252d")
-          .text(value, {
-            width,
-            lineGap: 2,
-          });
+          .fillColor(options.color || theme.text);
 
-        if (opts.gap !== false) {
-          doc.moveDown(opts.after ?? 0.25);
-        }
+        const height = doc.heightOfString(text, {
+          width,
+          lineGap: 3,
+        });
+
+        doc.text(text, x, y, {
+          width,
+          lineGap: 3,
+        });
+
+        return y + height + (options.gap ?? 7);
       };
 
-      const section = (title) => {
-        doc.moveDown(0.55);
+      const ensureSpace = (y, needed = 40) => {
+        if (y + needed > pageHeight - 48) {
+          doc.addPage();
+          firstPage = false;
+
+          if (twoColumn) {
+            mainX = margin;
+            mainWidth = usableWidth;
+          }
+
+          return 48;
+        }
+
+        return y;
+      };
+
+      const drawSection = (
+        title,
+        x,
+        y,
+        width,
+        sidebar = false
+      ) => {
+        y = ensureSpace(y, 38);
+
+        y = addText(
+          clean(title).toLocaleUpperCase("tr-TR"),
+          x,
+          y,
+          width,
+          sizes.section,
+          {
+            bold: true,
+            color: sidebar
+              ? theme.sidebarText
+              : theme.primary,
+            gap: 6,
+          }
+        );
 
         doc
-          .font("CV-Bold")
-          .fontSize(sizes.section)
-          .fillColor("#111827")
-          .text(clean(title).toLocaleUpperCase("tr-TR"));
-
-        const y = doc.y + 4;
-
-        doc
-          .moveTo(56, y)
-          .lineTo(539, y)
-          .lineWidth(0.7)
-          .strokeColor("#9ca3af")
+          .moveTo(x, y)
+          .lineTo(x + width, y)
+          .lineWidth(0.8)
+          .strokeColor(
+            sidebar ? "#FFFFFF88" : theme.accent
+          )
           .stroke();
 
-        doc.moveDown(0.55);
+        return y + 12;
       };
 
-      // KİŞİSEL BİLGİLER
-      doc
-        .font("CV-Bold")
-        .fontSize(sizes.name)
-        .fillColor("#111827")
-        .text(fullName, { width });
+      const drawEntry = (
+        title,
+        subtitle,
+        description,
+        x,
+        y,
+        width,
+        sidebar = false
+      ) => {
+        const textColor = sidebar
+          ? theme.sidebarText
+          : theme.text;
 
-      line(personal.headline, {
-        kind: "headline",
-      });
+        if (clean(title)) {
+          y = ensureSpace(y, 35);
 
-      const contact = [
+          y = addText(
+            title,
+            x,
+            y,
+            width,
+            sizes.item,
+            {
+              bold: true,
+              color: textColor,
+              gap: 3,
+            }
+          );
+        }
+
+        if (clean(subtitle)) {
+          y = addText(
+            subtitle,
+            x,
+            y,
+            width,
+            sizes.contact,
+            {
+              color: sidebar
+                ? "#E2E8F0"
+                : theme.muted,
+              gap: 4,
+            }
+          );
+        }
+
+        if (clean(description)) {
+          y = addText(
+            description,
+            x,
+            y,
+            width,
+            sizes.body,
+            {
+              color: textColor,
+              gap: 10,
+            }
+          );
+        }
+
+        return y;
+      };
+
+      const contactItems = [
         personal.email,
         personal.phone,
         personal.city,
         personal.linkedin,
         personal.website,
       ]
-        .map((x) => clean(x, 180))
-        .filter(Boolean)
-        .join(" | ");
+        .map((item) => clean(item, 180))
+        .filter(Boolean);
 
-      line(contact, {
-        kind: "contact",
-        after: 0.3,
-      });
+      const skills = Array.isArray(cv.skills)
+        ? cv.skills.map((item) => clean(item, 100)).filter(Boolean)
+        : [];
 
-      // ÖĞRENCİ PROFİLİ
-      if (cv.mode === "student") {
-        const st = cv.student || {};
+      const languages = Array.isArray(cv.languages)
+        ? cv.languages.filter((item) => clean(item?.name))
+        : [];
 
-        const studentLine = [
-          st.school,
-          st.grade,
-          st.department,
-          st.expectedGraduation
-            ? `Beklenen mezuniyet: ${clean(st.expectedGraduation)}`
-            : "",
-        ]
-          .map((x) => clean(x))
-          .filter(Boolean)
-          .join(" | ");
+      const experience = Array.isArray(cv.experience)
+        ? cv.experience.filter((item) =>
+            item.role || item.company || item.description
+          )
+        : [];
 
-        if (studentLine || clean(st.objective)) {
-          section("Öğrenci Profili");
-          line(studentLine);
-          line(st.objective);
-        }
+      const education = Array.isArray(cv.education)
+        ? cv.education.filter((item) =>
+            item.school || item.degree
+          )
+        : [];
 
-        if (clean(personal.summary)) {
-          section("Kısa Profil");
-          line(personal.summary);
-        }
-      } else if (clean(personal.summary)) {
-        section("Profil");
-        line(personal.summary);
-      }
+      const projects = Array.isArray(cv.projects)
+        ? cv.projects.filter((item) =>
+            item.name || item.description
+          )
+        : [];
 
-      // İŞ DENEYİMİ
-      if (
-        Array.isArray(cv.experience) &&
-        cv.experience.some((x) => x.role || x.company)
-      ) {
-        section("İş Deneyimi");
+      const activities = Array.isArray(cv.activities)
+        ? cv.activities.filter((item) =>
+            item.name || item.description
+          )
+        : [];
 
-        cv.experience.forEach((x) => {
-          line(
-            clean(x.role) +
-              (x.company ? ` — ${clean(x.company)}` : ""),
-            {
-              kind: "item",
-              bold: true,
-              gap: false,
-            }
-          );
+      const certificates = Array.isArray(cv.certificates)
+        ? cv.certificates.filter((item) => item.name)
+        : [];
 
-          line(
-            [clean(x.location), dateRange(x.start, x.end)]
-              .filter(Boolean)
-              .join(" | "),
-            {
-              kind: "contact",
-              after: 0.2,
-            }
-          );
+      // --------------------------------------------------
+      // İLK SAYFA TASARIMI
+      // --------------------------------------------------
 
-          line(x.description);
-        });
-      }
+      if (twoColumn) {
+        doc
+          .rect(
+            sidebarX,
+            0,
+            sidebarWidth + 12,
+            pageHeight
+          )
+          .fill(theme.sidebar);
 
-      // EĞİTİM
-      if (
-        Array.isArray(cv.education) &&
-        cv.education.some((x) => x.school || x.degree)
-      ) {
-        section("Eğitim");
+        sidebarY = 45;
 
-        cv.education.forEach((x) => {
-          line(
-            clean(x.degree) +
-              (x.school ? ` — ${clean(x.school)}` : ""),
-            {
-              kind: "item",
-              bold: true,
-              gap: false,
-            }
-          );
-
-          line(
-            [clean(x.location), dateRange(x.start, x.end)]
-              .filter(Boolean)
-              .join(" | "),
-            {
-              kind: "contact",
-            }
-          );
-        });
-      }
-
-      // PROJELER
-      if (
-        Array.isArray(cv.projects) &&
-        cv.projects.some((x) => x.name || x.description)
-      ) {
-        section("Projeler");
-
-        cv.projects.forEach((x) => {
-          line(x.name, {
-            kind: "item",
+        sidebarY = addText(
+          fullName,
+          sidebarX + 12,
+          sidebarY,
+          sidebarWidth - 24,
+          sizes.name,
+          {
             bold: true,
-            gap: false,
-          });
-
-          line(
-            [clean(x.role), clean(x.date)]
-              .filter(Boolean)
-              .join(" | "),
-            {
-              kind: "contact",
-              after: 0.2,
-            }
-          );
-
-          line(x.description);
-        });
-      }
-
-      // KULÜP VE ETKİNLİKLER
-      if (
-        Array.isArray(cv.activities) &&
-        cv.activities.some((x) => x.name || x.description)
-      ) {
-        section("Kulüp ve Etkinlikler");
-
-        cv.activities.forEach((x) => {
-          line(x.name, {
-            kind: "item",
-            bold: true,
-            gap: false,
-          });
-
-          line(
-            [clean(x.role), clean(x.date)]
-              .filter(Boolean)
-              .join(" | "),
-            {
-              kind: "contact",
-              after: 0.2,
-            }
-          );
-
-          line(x.description);
-        });
-      }
-
-      // SERTİFİKALAR
-      if (
-        Array.isArray(cv.certificates) &&
-        cv.certificates.some((x) => x.name)
-      ) {
-        section("Sertifikalar");
-
-        cv.certificates.forEach((x) => {
-          line(
-            [clean(x.name), clean(x.issuer), clean(x.date)]
-              .filter(Boolean)
-              .join(" | "),
-            {
-              kind: "item",
-            }
-          );
-        });
-      }
-
-      // YETENEKLER
-      if (Array.isArray(cv.skills) && cv.skills.length) {
-        section("Yetenekler");
-
-        line(
-          cv.skills
-            .map((x) => clean(x, 80))
-            .filter(Boolean)
-            .join(" • ")
+            color: theme.sidebarText,
+            gap: 8,
+          }
         );
-      }
 
-      // DİLLER
-      if (
-        Array.isArray(cv.languages) &&
-        cv.languages.some((x) => x.name)
-      ) {
-        section("Diller");
+        sidebarY = addText(
+          personal.headline,
+          sidebarX + 12,
+          sidebarY,
+          sidebarWidth - 24,
+          sizes.contact,
+          {
+            color: theme.sidebarText,
+            gap: 18,
+          }
+        );
 
-        line(
-          cv.languages
-            .filter((x) => x.name)
-            .map(
-              (x) =>
-                `${clean(x.name)}${x.level ? ` (${clean(x.level)})` : ""}`
+        if (contactItems.length) {
+          sidebarY = drawSection(
+            "İletişim",
+            sidebarX + 12,
+            sidebarY,
+            sidebarWidth - 24,
+            true
+          );
+
+          contactItems.forEach((item) => {
+            sidebarY = addText(
+              item,
+              sidebarX + 12,
+              sidebarY,
+              sidebarWidth - 24,
+              sizes.contact,
+              {
+                color: theme.sidebarText,
+                gap: 9,
+              }
+            );
+          });
+        }
+
+        if (student.school || student.department || student.grade) {
+          sidebarY = drawSection(
+            "Eğitim Bilgisi",
+            sidebarX + 12,
+            sidebarY + 8,
+            sidebarWidth - 24,
+            true
+          );
+
+          sidebarY = addText(
+            [
+              student.school,
+              student.department,
+              student.grade,
+              student.expectedGraduation
+                ? `Mezuniyet: ${student.expectedGraduation}`
+                : "",
+            ].map((item) => clean(item)).filter(Boolean).join("\n"),
+            sidebarX + 12,
+            sidebarY,
+            sidebarWidth - 24,
+            sizes.contact,
+            {
+              color: theme.sidebarText,
+              gap: 8,
+            }
+          );
+        }
+
+        if (skills.length) {
+          sidebarY = drawSection(
+            "Yetenekler",
+            sidebarX + 12,
+            sidebarY + 8,
+            sidebarWidth - 24,
+            true
+          );
+
+          skills.forEach((skill) => {
+            sidebarY = addText(
+              `• ${skill}`,
+              sidebarX + 12,
+              sidebarY,
+              sidebarWidth - 24,
+              sizes.contact,
+              {
+                color: theme.sidebarText,
+                gap: 6,
+              }
+            );
+          });
+        }
+
+        if (languages.length) {
+          sidebarY = drawSection(
+            "Diller",
+            sidebarX + 12,
+            sidebarY + 8,
+            sidebarWidth - 24,
+            true
+          );
+
+          languages.forEach((item) => {
+            sidebarY = addText(
+              `${clean(item.name)}${item.level ? ` (${clean(item.level)})` : ""}`,
+              sidebarX + 12,
+              sidebarY,
+              sidebarWidth - 24,
+              sizes.contact,
+              {
+                color: theme.sidebarText,
+                gap: 6,
+              }
+            );
+          });
+        }
+
+        if (template === "creative") {
+          doc
+            .rect(
+              mainX - 8,
+              42,
+              mainWidth + 8,
+              5
             )
-            .join(" • ")
+            .fill(theme.accent);
+        }
+      } else {
+        // Minimal ve Classic üst başlık
+        if (isClassic) {
+          doc
+            .moveTo(margin, 42)
+            .lineTo(pageWidth - margin, 42)
+            .lineWidth(2)
+            .strokeColor(theme.accent)
+            .stroke();
+        }
+
+        mainY = addText(
+          fullName,
+          margin,
+          isClassic ? 58 : 45,
+          usableWidth,
+          sizes.name,
+          {
+            bold: true,
+            color: theme.primary,
+            gap: 5,
+          }
         );
+
+        mainY = addText(
+          personal.headline,
+          margin,
+          mainY,
+          usableWidth,
+          sizes.headline,
+          {
+            color: theme.muted,
+            gap: 8,
+          }
+        );
+
+        mainY = addText(
+          contactItems.join("  |  "),
+          margin,
+          mainY,
+          usableWidth,
+          sizes.contact,
+          {
+            color: theme.muted,
+            gap: 18,
+          }
+        );
+
+        if (isClassic) {
+          doc
+            .moveTo(margin, mainY)
+            .lineTo(pageWidth - margin, mainY)
+            .lineWidth(0.8)
+            .strokeColor(theme.accent)
+            .stroke();
+
+          mainY += 14;
+        }
+      }
+
+      // --------------------------------------------------
+      // ANA SÜTUN BÖLÜMLERİ
+      // --------------------------------------------------
+
+      const drawMainSection = (title, callback) => {
+        if (twoColumn && firstPage) {
+          mainY = Math.max(mainY, 48);
+        }
+
+        mainY = drawSection(
+          title,
+          mainX,
+          mainY,
+          mainWidth
+        );
+
+        mainY = callback(mainY);
+        mainY += 4;
+      };
+
+      if (cv.mode === "student") {
+        const studentInfo = [
+          student.school,
+          student.grade,
+          student.department,
+          student.expectedGraduation
+            ? `Beklenen mezuniyet: ${clean(student.expectedGraduation)}`
+            : "",
+        ].map((item) => clean(item)).filter(Boolean);
+
+        if (!twoColumn && studentInfo.length) {
+          drawMainSection("Öğrenci Profili", (y) =>
+            addText(
+              studentInfo.join(" | "),
+              mainX,
+              y,
+              mainWidth,
+              sizes.body
+            )
+          );
+        }
+
+        if (clean(student.objective)) {
+          drawMainSection("Kariyer Hedefi", (y) =>
+            addText(
+              student.objective,
+              mainX,
+              y,
+              mainWidth,
+              sizes.body
+            )
+          );
+        }
+      }
+
+      if (clean(personal.summary)) {
+        drawMainSection(
+          template === "classic" ? "Hakkımda" : "Profil",
+          (y) =>
+            addText(
+              personal.summary,
+              mainX,
+              y,
+              mainWidth,
+              sizes.body
+            )
+        );
+      }
+
+      if (experience.length) {
+        drawMainSection("İş Deneyimi", (y) => {
+          experience.forEach((item) => {
+            y = drawEntry(
+              [
+                clean(item.role),
+                clean(item.company),
+              ].filter(Boolean).join(" — "),
+              [
+                clean(item.location),
+                dateRange(item.start, item.end),
+              ].filter(Boolean).join(" | "),
+              item.description,
+              mainX,
+              y,
+              mainWidth
+            );
+          });
+
+          return y;
+        });
+      }
+
+      if (education.length) {
+        drawMainSection("Eğitim", (y) => {
+          education.forEach((item) => {
+            y = drawEntry(
+              [
+                clean(item.degree),
+                clean(item.school),
+              ].filter(Boolean).join(" — "),
+              [
+                clean(item.location),
+                dateRange(item.start, item.end),
+              ].filter(Boolean).join(" | "),
+              "",
+              mainX,
+              y,
+              mainWidth
+            );
+          });
+
+          return y;
+        });
+      }
+
+      if (projects.length) {
+        drawMainSection("Projeler", (y) => {
+          projects.forEach((item) => {
+            y = drawEntry(
+              item.name,
+              [
+                clean(item.role),
+                clean(item.date),
+              ].filter(Boolean).join(" | "),
+              item.description,
+              mainX,
+              y,
+              mainWidth
+            );
+          });
+
+          return y;
+        });
+      }
+
+      if (activities.length) {
+        drawMainSection("Kulüp ve Etkinlikler", (y) => {
+          activities.forEach((item) => {
+            y = drawEntry(
+              item.name,
+              [
+                clean(item.role),
+                clean(item.date),
+              ].filter(Boolean).join(" | "),
+              item.description,
+              mainX,
+              y,
+              mainWidth
+            );
+          });
+
+          return y;
+        });
+      }
+
+      if (certificates.length) {
+        drawMainSection("Sertifikalar", (y) => {
+          certificates.forEach((item) => {
+            y = drawEntry(
+              item.name,
+              [
+                clean(item.issuer),
+                clean(item.date),
+              ].filter(Boolean).join(" | "),
+              "",
+              mainX,
+              y,
+              mainWidth
+            );
+          });
+
+          return y;
+        });
+      }
+
+      // Minimal ve Classic şablonlarda yetenek/dil ana sütunda.
+      if (!twoColumn && skills.length) {
+        drawMainSection("Yetenekler", (y) =>
+          addText(
+            skills.join("  •  "),
+            mainX,
+            y,
+            mainWidth,
+            sizes.body
+          )
+        );
+      }
+
+      if (!twoColumn && languages.length) {
+        drawMainSection("Diller", (y) =>
+          addText(
+            languages
+              .map(
+                (item) =>
+                  `${clean(item.name)}${item.level ? ` (${clean(item.level)})` : ""}`
+              )
+              .join("  •  "),
+            mainX,
+            y,
+            mainWidth,
+            sizes.body
+          )
+        );
+      }
+
+      // --------------------------------------------------
+      // SAYFA NUMARALARI
+      // --------------------------------------------------
+
+      const pages = doc.bufferedPageRange();
+
+      for (
+        let pageIndex = pages.start;
+        pageIndex < pages.start + pages.count;
+        pageIndex++
+      ) {
+        doc.switchToPage(pageIndex);
+
+        if (pages.count > 1) {
+          doc
+            .font("CV-Regular")
+            .fontSize(8)
+            .fillColor(theme.muted)
+            .text(
+              `${pageIndex + 1} / ${pages.count}`,
+              margin,
+              pageHeight - 30,
+              {
+                width: usableWidth,
+                align: "right",
+              }
+            );
+        }
       }
 
       doc.end();
