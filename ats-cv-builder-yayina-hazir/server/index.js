@@ -89,7 +89,6 @@ async function supabaseRequest(endpoint, options = {}) {
   );
 
   const responseText = await response.text();
-
   let data = [];
 
   if (responseText) {
@@ -130,7 +129,6 @@ const COOKIE_NAME = "cv_device";
 
 const getCookie = (req, name) => {
   const cookieHeader = req.headers.cookie || "";
-
   const cookies = cookieHeader.split(";");
 
   for (const cookie of cookies) {
@@ -174,10 +172,7 @@ const setDeviceCookie = (res, token) => {
 const getDeviceToken = (req, res) => {
   let token = getCookie(req, COOKIE_NAME);
 
-  if (
-    !token ||
-    !/^[a-f0-9]{64}$/i.test(token)
-  ) {
+  if (!token || !/^[a-f0-9]{64}$/i.test(token)) {
     token = crypto.randomBytes(32).toString("hex");
     setDeviceCookie(res, token);
   }
@@ -277,7 +272,6 @@ app.post("/api/access/login", rateLimit, async (req, res) => {
       });
     }
 
-    // İlk kullanım: kodu bu tarayıcıya bağla.
     if (!record.device_hash) {
       const query = new URLSearchParams({
         id: `eq.${record.id}`,
@@ -297,7 +291,6 @@ app.post("/api/access/login", rateLimit, async (req, res) => {
       );
     }
 
-    // Güncel kaydı tekrar kontrol et.
     const updatedRecord = await findCodeByHash(codeHash);
 
     if (
@@ -387,7 +380,6 @@ app.post(
         body: records,
       });
 
-      // Açık kodlar yalnızca bu yanıtta gösterilir.
       res.json({
         success: true,
         count: generatedCodes.length,
@@ -443,10 +435,7 @@ app.get(
   }
 );
 
-// --------------------------------------------------
 // KOD İPTAL ET
-// --------------------------------------------------
-
 app.post(
   "/api/admin/codes/:id/revoke",
   rateLimit,
@@ -489,10 +478,7 @@ app.post(
   }
 );
 
-// --------------------------------------------------
 // TARAYICI BAĞLANTISINI SIFIRLA
-// --------------------------------------------------
-
 app.post(
   "/api/admin/codes/:id/reset",
   rateLimit,
@@ -537,6 +523,144 @@ app.post(
 );
 
 // --------------------------------------------------
+// GERİ BİLDİRİM SİSTEMİ
+// --------------------------------------------------
+
+// Kullanıcı geri bildirim gönderir
+app.post(
+  "/api/feedback",
+  rateLimit,
+  requireAccess,
+  async (req, res) => {
+    try {
+      const allowedCategories = [
+        "Hata bildirimi",
+        "Öneri",
+        "Şikâyet",
+        "Diğer",
+      ];
+
+      const category = clean(
+        req.body?.category || "Hata bildirimi",
+        40
+      );
+
+      const message = clean(req.body?.message, 3000);
+      const contact = clean(req.body?.contact, 200);
+
+      if (!allowedCategories.includes(category)) {
+        return res.status(400).json({
+          error: "Geçersiz geri bildirim kategorisi.",
+        });
+      }
+
+      if (message.length < 5) {
+        return res.status(400).json({
+          error: "Lütfen en az 5 karakterlik bir mesaj yaz.",
+        });
+      }
+
+      const rows = await supabaseRequest("feedback", {
+        method: "POST",
+        body: [{
+          category,
+          message,
+          contact: contact || null,
+          status: "Yeni",
+        }],
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Geri bildirimin başarıyla gönderildi.",
+        id: rows?.[0]?.id || null,
+      });
+    } catch (error) {
+      console.error("Geri bildirim hatası:", error.message);
+
+      return res.status(500).json({
+        error: "Geri bildirim gönderilemedi. Daha sonra tekrar dene.",
+      });
+    }
+  }
+);
+
+// Yönetici geri bildirimleri görüntüler
+app.get(
+  "/api/admin/feedback",
+  rateLimit,
+  requireAdmin,
+  async (_req, res) => {
+    try {
+      const query = new URLSearchParams({
+        select: "id,category,message,contact,status,created_at",
+        order: "created_at.desc",
+      });
+
+      const feedback = await supabaseRequest(
+        `feedback?${query.toString()}`
+      );
+
+      return res.json({ feedback });
+    } catch (error) {
+      console.error("Geri bildirim listeleme:", error.message);
+
+      return res.status(500).json({
+        error: "Geri bildirimler yüklenemedi.",
+      });
+    }
+  }
+);
+
+// Yönetici geri bildirim durumunu değiştirir
+app.patch(
+  "/api/admin/feedback/:id",
+  rateLimit,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const id = clean(req.params.id, 60);
+      const status = clean(req.body?.status, 30);
+
+      if (!/^[0-9a-f-]{36}$/i.test(id)) {
+        return res.status(400).json({
+          error: "Geçersiz geri bildirim kimliği.",
+        });
+      }
+
+      if (!["Yeni", "Okundu", "Çözüldü"].includes(status)) {
+        return res.status(400).json({
+          error: "Geçersiz geri bildirim durumu.",
+        });
+      }
+
+      const query = new URLSearchParams({
+        id: `eq.${id}`,
+      });
+
+      await supabaseRequest(
+        `feedback?${query.toString()}`,
+        {
+          method: "PATCH",
+          body: { status },
+        }
+      );
+
+      return res.json({
+        success: true,
+        message: "Geri bildirim durumu güncellendi.",
+      });
+    } catch (error) {
+      console.error("Geri bildirim güncelleme:", error.message);
+
+      return res.status(500).json({
+        error: "Durum güncellenemedi.",
+      });
+    }
+  }
+);
+
+// --------------------------------------------------
 // KORUMALI API KONTROLÜ
 // --------------------------------------------------
 
@@ -550,10 +674,7 @@ const requireAccess = async (req, res, next) => {
 
     const token = getCookie(req, COOKIE_NAME);
 
-    if (
-      !token ||
-      !/^[a-f0-9]{64}$/i.test(token)
-    ) {
+    if (!token || !/^[a-f0-9]{64}$/i.test(token)) {
       return res.status(401).json({
         error: "Devam etmek için erişim koduyla giriş yap.",
       });
@@ -1171,3 +1292,4 @@ app.listen(port, () => {
     console.warn("UYARI: Supabase ortam değişkenleri eksik.");
   }
 });
+
