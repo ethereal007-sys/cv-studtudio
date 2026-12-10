@@ -1,6 +1,14 @@
+
 import express from "express";
 import cors from "cors";
 import PDFDocument from "pdfkit";
+import {
+  Document,
+  Packer,
+  Paragraph,
+  TextRun,
+  HeadingLevel,
+} from "docx";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -845,7 +853,6 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
   let doc;
 
   try {
-    // React tarafındaki payload yapısını doğru oku.
     const payload = req.body || {};
     const cv = payload.cv || payload;
 
@@ -964,10 +971,6 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
     const isCreative = template === "creative";
     const isCorporate = template === "corporate";
 
-    // --------------------------------------------------
-    // SAYFA ARKA PLANI
-    // --------------------------------------------------
-
     const drawPageBackground = () => {
       if (isModern) {
         doc.save();
@@ -998,15 +1001,10 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
 
     doc.on("pageAdded", () => {
       drawPageBackground();
-
       mainY = isCreative ? 175 : isCorporate ? 165 : TOP;
     });
 
     drawPageBackground();
-
-    // --------------------------------------------------
-    // METİN EKLEME
-    // --------------------------------------------------
 
     const addText = (
       value,
@@ -1129,9 +1127,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       return y + height + 14;
     };
 
-    // --------------------------------------------------
     // MODERN ŞABLON
-    // --------------------------------------------------
 
     if (isModern) {
       mainX = 215;
@@ -1275,9 +1271,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       mainY = TOP + 4;
     }
 
-    // --------------------------------------------------
     // MINIMAL ŞABLON
-    // --------------------------------------------------
 
     if (isMinimal) {
       mainX = M;
@@ -1338,9 +1332,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       mainY += 20;
     }
 
-    // --------------------------------------------------
     // CLASSIC ŞABLON
-    // --------------------------------------------------
 
     if (isClassic) {
       mainX = M;
@@ -1404,9 +1396,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       mainY += 18;
     }
 
-    // --------------------------------------------------
     // CREATIVE ŞABLON
-    // --------------------------------------------------
 
     if (isCreative) {
       mainX = 48;
@@ -1456,9 +1446,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       mainY = 175;
     }
 
-    // --------------------------------------------------
     // CORPORATE ŞABLON
-    // --------------------------------------------------
 
     if (isCorporate) {
       mainX = 220;
@@ -1613,9 +1601,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       mainY = 165;
     }
 
-    // --------------------------------------------------
     // ANA SÜTUN BÖLÜMLERİ
-    // --------------------------------------------------
 
     const drawMainSection = (title, callback) => {
       mainY = section(title, mainX, mainY, mainWidth);
@@ -1672,9 +1658,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       );
     }
 
-    // --------------------------------------------------
     // DENEYİM
-    // --------------------------------------------------
 
     if (experience.length) {
       drawMainSection("İş Deneyimi", (y) => {
@@ -1695,9 +1679,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       });
     }
 
-    // --------------------------------------------------
     // EĞİTİM
-    // --------------------------------------------------
 
     if (education.length) {
       drawMainSection("Eğitim", (y) => {
@@ -1721,9 +1703,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       });
     }
 
-    // --------------------------------------------------
     // PROJELER
-    // --------------------------------------------------
 
     if (projects.length) {
       drawMainSection("Projeler", (y) => {
@@ -1744,9 +1724,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       });
     }
 
-    // --------------------------------------------------
     // ETKİNLİKLER
-    // --------------------------------------------------
 
     if (activities.length) {
       drawMainSection("Kulüp ve Etkinlikler", (y) => {
@@ -1767,9 +1745,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       });
     }
 
-    // --------------------------------------------------
     // SERTİFİKALAR
-    // --------------------------------------------------
 
     if (certificates.length) {
       drawMainSection("Sertifikalar", (y) => {
@@ -1790,9 +1766,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       });
     }
 
-    // --------------------------------------------------
     // YETENEKLER
-    // --------------------------------------------------
 
     if (!isModern && !isCorporate && skills.length) {
       drawMainSection("Yetenekler", (y) =>
@@ -1806,9 +1780,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       );
     }
 
-    // --------------------------------------------------
     // DİLLER
-    // --------------------------------------------------
 
     if (!isModern && !isCorporate && languages.length) {
       drawMainSection("Diller", (y) =>
@@ -1826,9 +1798,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       );
     }
 
-    // --------------------------------------------------
     // SAYFA NUMARALARI
-    // --------------------------------------------------
 
     const pages = doc.bufferedPageRange();
 
@@ -1866,6 +1836,323 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       doc.destroy(error);
     } else {
       res.end();
+    }
+  }
+});
+
+// --------------------------------------------------
+// WORD (DOCX) OLUŞTURMA
+// --------------------------------------------------
+
+app.post("/api/cv/docx", rateLimit, requireAccess, async (req, res) => {
+  try {
+    const payload = req.body || {};
+    const cv = payload.cv || payload;
+
+    const personal = cv.personal || {};
+    const student = cv.student || {};
+    const mode = payload.mode ?? cv.mode ?? "general";
+
+    const fullName = clean(personal.fullName, 120) || "CV";
+    const paragraphs = [];
+
+    const addText = (value, options = {}) => {
+      const text = clean(value, 4000);
+      if (!text) return;
+
+      paragraphs.push(
+        new Paragraph({
+          children: [
+            new TextRun({
+              text,
+              bold: Boolean(options.bold),
+              size: options.size || 22,
+              color: options.color || "202938",
+            }),
+          ],
+          spacing: {
+            before: options.before ?? 0,
+            after: options.after ?? 120,
+          },
+        })
+      );
+    };
+
+    const addSection = (title) => {
+      paragraphs.push(
+        new Paragraph({
+          text: clean(title).toLocaleUpperCase("tr-TR"),
+          heading: HeadingLevel.HEADING_1,
+          spacing: {
+            before: 300,
+            after: 140,
+          },
+        })
+      );
+    };
+
+    const addEntry = (title, subtitle, description) => {
+      if (clean(title)) {
+        addText(title, {
+          bold: true,
+          size: 24,
+          after: 50,
+        });
+      }
+
+      if (clean(subtitle)) {
+        addText(subtitle, {
+          size: 19,
+          color: "667085",
+          after: 70,
+        });
+      }
+
+      if (clean(description)) {
+        addText(description, {
+          size: 21,
+          after: 180,
+        });
+      }
+    };
+
+    // AD VE İLETİŞİM
+
+    addText(fullName, {
+      bold: true,
+      size: 36,
+      color: "172D4B",
+      after: 80,
+    });
+
+    addText(personal.headline, {
+      size: 25,
+      color: "5799D5",
+      after: 160,
+    });
+
+    const contactItems = [
+      personal.email,
+      personal.phone,
+      personal.city,
+      personal.linkedin,
+      personal.website,
+    ].map((item) => clean(item, 180)).filter(Boolean);
+
+    if (contactItems.length) {
+      addText(contactItems.join("  |  "), {
+        size: 18,
+        color: "667085",
+        after: 250,
+      });
+    }
+
+    // ÖĞRENCİ BİLGİLERİ
+
+    if (mode === "student") {
+      const studentInfo = [
+        student.school,
+        student.department,
+        student.grade,
+        student.expectedGraduation
+          ? `Beklenen mezuniyet: ${clean(student.expectedGraduation)}`
+          : "",
+      ].map((item) => clean(item)).filter(Boolean);
+
+      if (studentInfo.length) {
+        addSection("Öğrenci Bilgileri");
+        addText(studentInfo.join("  |  "));
+      }
+
+      if (clean(student.objective)) {
+        addSection("Kariyer Hedefi");
+        addText(student.objective);
+      }
+    }
+
+    // PROFİL
+
+    if (clean(personal.summary)) {
+      addSection("Profil");
+      addText(personal.summary);
+    }
+
+    // DENEYİM
+
+    const experience = Array.isArray(cv.experience)
+      ? cv.experience.filter(
+          (item) => item.position || item.company || item.description
+        )
+      : [];
+
+    if (experience.length) {
+      addSection("İş Deneyimi");
+
+      for (const item of experience) {
+        addEntry(
+          [clean(item.position), clean(item.company)]
+            .filter(Boolean)
+            .join(" — "),
+          dateRange(item.startDate, item.endDate),
+          item.description
+        );
+      }
+    }
+
+    // EĞİTİM
+
+    const education = Array.isArray(cv.education)
+      ? cv.education.filter(
+          (item) => item.school || item.degree || item.department
+        )
+      : [];
+
+    if (education.length) {
+      addSection("Eğitim");
+
+      for (const item of education) {
+        addEntry(
+          [clean(item.degree), clean(item.school)]
+            .filter(Boolean)
+            .join(" — "),
+          [
+            clean(item.department),
+            dateRange(item.startDate, item.endDate),
+          ].filter(Boolean).join(" | "),
+          item.description
+        );
+      }
+    }
+
+    // PROJELER
+
+    const projects = Array.isArray(cv.projects)
+      ? cv.projects.filter((item) => item.name || item.description)
+      : [];
+
+    if (projects.length) {
+      addSection("Projeler");
+
+      for (const item of projects) {
+        addEntry(
+          item.name,
+          [clean(item.role), clean(item.date)]
+            .filter(Boolean)
+            .join(" | "),
+          item.description
+        );
+      }
+    }
+
+    // ETKİNLİKLER
+
+    const activities = Array.isArray(cv.activities)
+      ? cv.activities.filter((item) => item.name || item.description)
+      : [];
+
+    if (activities.length) {
+      addSection("Kulüp ve Etkinlikler");
+
+      for (const item of activities) {
+        addEntry(
+          item.name,
+          [clean(item.organization), clean(item.date)]
+            .filter(Boolean)
+            .join(" | "),
+          item.description
+        );
+      }
+    }
+
+    // SERTİFİKALAR
+
+    const certificates = Array.isArray(cv.certificates)
+      ? cv.certificates.filter((item) => item.name)
+      : [];
+
+    if (certificates.length) {
+      addSection("Sertifikalar");
+
+      for (const item of certificates) {
+        addEntry(
+          item.name,
+          [clean(item.institution), clean(item.date)]
+            .filter(Boolean)
+            .join(" | "),
+          ""
+        );
+      }
+    }
+
+    // YETENEKLER
+
+    const skills = Array.isArray(cv.skills)
+      ? cv.skills.map((item) => clean(item, 100)).filter(Boolean)
+      : [];
+
+    if (skills.length) {
+      addSection("Yetenekler");
+
+      addText(
+        skills.join("  •  "),
+        { size: 21 }
+      );
+    }
+
+    // DİLLER
+
+    const languages = Array.isArray(cv.languages)
+      ? cv.languages.filter((item) => clean(item?.name))
+      : [];
+
+    if (languages.length) {
+      addSection("Diller");
+
+      for (const item of languages) {
+        addText(
+          `${clean(item.name)}${item.level ? ` (${clean(item.level)})` : ""}`,
+          { size: 21 }
+        );
+      }
+    }
+
+    const document = new Document({
+      creator: "CV Studio",
+      title: `${fullName} - CV`,
+      description: "CV Studio ile oluşturulmuş özgeçmiş",
+      sections: [
+        {
+          properties: {},
+          children: paragraphs,
+        },
+      ],
+    });
+
+    const buffer = await Packer.toBuffer(document);
+
+    const safeName = fullName
+      .replace(/[<>:"/\\|?*\x00-\x1F]/g, "")
+      .trim()
+      .slice(0, 80) || "CV";
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="CV.docx"; filename*=UTF-8''${encodeURIComponent(safeName)}.docx`
+    );
+
+    res.send(buffer);
+  } catch (error) {
+    console.error("Word oluşturma hatası:", error);
+
+    if (!res.headersSent) {
+      res.status(500).json({
+        error: "Word dosyası oluşturulamadı.",
+      });
     }
   }
 });
