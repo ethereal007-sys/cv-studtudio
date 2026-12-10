@@ -1,3 +1,4 @@
+
 import React, { useMemo, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -421,7 +422,8 @@ function CVBuilder() {
           ...cv,
           mode,
           template,
-          fontSizes: pdfFontSizes
+          fontSizes: pdfFontSizes,
+          photo
         })
       });
 
