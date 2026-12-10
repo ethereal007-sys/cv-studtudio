@@ -43,6 +43,14 @@ const defaultFontSizes = {
   contact: 9
 };
 
+const templates = [
+  { id: "modern", name: "Modern", description: "Mavi vurgulu, güncel", symbol: "◈" },
+  { id: "classic", name: "Klasik", description: "Geleneksel ve sade", symbol: "▤" },
+  { id: "minimal", name: "Minimal", description: "Temiz ve yalın", symbol: "○" },
+  { id: "corporate", name: "Kurumsal", description: "Profesyonel görünüm", symbol: "▦" },
+  { id: "creative", name: "Yaratıcı", description: "Renkli ve dikkat çekici", symbol: "✳" }
+];
+
 const blankExp = {
   role: "", company: "", location: "", start: "", end: "", description: ""
 };
@@ -185,6 +193,7 @@ function CVBuilder() {
   const [busy, setBusy] = useState(false);
   const [fontSizes, setFontSizes] = useState(defaultFontSizes);
   const [skillsText, setSkillsText] = useState(initial.skills.join(", "));
+  const [template, setTemplate] = useState("modern");
 
   const [chatMessages, setChatMessages] = useState([
     {
@@ -196,7 +205,6 @@ function CVBuilder() {
   const [chatInput, setChatInput] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
 
-  // GERİ BİLDİRİM DURUMLARI
   const [feedbackCategory, setFeedbackCategory] = useState("Hata bildirimi");
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackContact, setFeedbackContact] = useState("");
@@ -282,7 +290,6 @@ function CVBuilder() {
     }));
   }
 
-  // GERİ BİLDİRİM GÖNDER
   async function sendFeedback(e) {
     e.preventDefault();
 
@@ -415,6 +422,7 @@ function CVBuilder() {
         body: JSON.stringify({
           ...cv,
           mode,
+          template,
           fontSizes: pdfFontSizes
         })
       });
@@ -880,6 +888,36 @@ function CVBuilder() {
               </span>
             </div>
 
+            <div className="template-picker">
+              <div className="entry-head">
+                <div>
+                  <b>CV şablonunu seç</b>
+                  <p style={{ margin: "5px 0 0", color: "#64748b", fontSize: 12 }}>
+                    Seçtiğin tasarım canlı önizlemeye uygulanır.
+                  </p>
+                </div>
+              </div>
+
+              <div className="template-options">
+                {templates.map(item => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={
+                      template === item.id
+                        ? "template-option selected"
+                        : "template-option"
+                    }
+                    onClick={() => setTemplate(item.id)}
+                  >
+                    <span className="template-symbol">{item.symbol}</span>
+                    <b>{item.name}</b>
+                    <span>{item.description}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="entry" style={{ marginBottom: 18 }}>
               <div className="entry-head">
                 <div>
@@ -907,7 +945,11 @@ function CVBuilder() {
             </div>
 
             <div className="paper-wrap">
-              <article className="paper" style={previewStyle}>
+              <article
+                className="paper"
+                data-template={template}
+                style={previewStyle}
+              >
                 <h1>{cv.personal.fullName || "Ad Soyad"}</h1>
 
                 {cv.personal.headline && (
@@ -1126,7 +1168,6 @@ function CVBuilder() {
           </div>
         </section>
 
-        {/* KULLANICI GERİ BİLDİRİM ALANI */}
         <section
           className="panel"
           style={{
@@ -1250,7 +1291,6 @@ function AppRouter() {
   const [loading, setLoading] = useState(false);
   const [adminVerified, setAdminVerified] = useState(false);
 
-  // ADMIN GERİ BİLDİRİM DURUMLARI
   const [feedbackItems, setFeedbackItems] = useState([]);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
 
@@ -1316,7 +1356,6 @@ function AppRouter() {
     return data;
   }
 
-  // ADMIN GERİ BİLDİRİMLERİNİ GETİR
   async function loadFeedback() {
     setFeedbackLoading(true);
 
@@ -1330,7 +1369,6 @@ function AppRouter() {
     }
   }
 
-  // GERİ BİLDİRİM DURUMUNU GÜNCELLE
   async function updateFeedbackStatus(id, status) {
     setFeedbackLoading(true);
     setAdminError("");
@@ -1576,7 +1614,6 @@ function AppRouter() {
                 </div>
               ))}
 
-              {/* ADMIN GERİ BİLDİRİM LİSTESİ */}
               <hr style={{ margin: "30px 0" }} />
 
               <div style={{
