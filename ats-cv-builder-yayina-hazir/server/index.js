@@ -1,4 +1,3 @@
-
 import express from "express";
 import cors from "cors";
 import PDFDocument from "pdfkit";
@@ -662,15 +661,22 @@ app.post("/api/ai/improve", rateLimit, requireAccess, (req, res) => {
   }
 });
 
+// Hem { messages: [...] } hem { message: "..." } formatını kabul eder.
 app.post("/api/ai/chat", rateLimit, requireAccess, (req, res) => {
   try {
     const incoming = req.body?.messages;
 
-    if (!Array.isArray(incoming) || incoming.length === 0) {
+    const messages = Array.isArray(incoming)
+      ? incoming
+      : typeof req.body?.message === "string"
+        ? [{ role: "user", content: req.body.message }]
+        : [];
+
+    if (!messages.length) {
       return res.status(400).json({ error: "Mesaj gönderilmedi." });
     }
 
-    const messages = incoming
+    const validMessages = messages
       .slice(-10)
       .filter(
         (item) =>
@@ -679,14 +685,27 @@ app.post("/api/ai/chat", rateLimit, requireAccess, (req, res) => {
           item.content.trim()
       );
 
-    if (!messages.length || messages[messages.length - 1].role !== "user") {
+    if (
+      !validMessages.length ||
+      validMessages[validMessages.length - 1].role !== "user"
+    ) {
       return res.status(400).json({
         error: "Geçerli bir kullanıcı mesajı gerekli.",
       });
     }
 
-    const lastMessage = clean(messages[messages.length - 1].content, 2000);
-    res.json({ text: getAssistantReply(lastMessage) });
+    const lastMessage = clean(
+      validMessages[validMessages.length - 1].content,
+      2000
+    );
+
+    const reply = getAssistantReply(lastMessage);
+
+    res.json({
+      text: reply,
+      reply,
+      message: reply,
+    });
   } catch (error) {
     console.error("CV asistanı hatası:", error);
     res.status(500).json({
@@ -712,7 +731,7 @@ const getFontSizes = (input = {}) => {
   const result = {};
 
   for (const key of Object.keys(defaults)) {
-    const value = Number(input[key] ?? defaults[key]);
+    const value = Number(input?.[key] ?? defaults[key]);
 
     result[key] = Number.isFinite(value)
       ? Math.min(30, Math.max(8, value))
@@ -826,10 +845,18 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
   let doc;
 
   try {
-    const cv = req.body || {};
+    // React tarafındaki payload yapısını doğru oku.
+    const payload = req.body || {};
+    const cv = payload.cv || payload;
+
+    const mode = payload.mode ?? cv.mode ?? "general";
+    const templateValue = payload.template ?? cv.template;
+    const photo = payload.photo ?? cv.photo;
+    const fontSizes = payload.fontSizes ?? cv.fontSizes;
+
     const personal = cv.personal || {};
     const student = cv.student || {};
-    const sizes = getFontSizes(cv.fontSizes);
+    const sizes = getFontSizes(fontSizes);
 
     const allowedTemplates = [
       "modern",
@@ -839,13 +866,13 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       "corporate",
     ];
 
-    const template = allowedTemplates.includes(cv.template)
-      ? cv.template
+    const template = allowedTemplates.includes(templateValue)
+      ? templateValue
       : "modern";
 
     const theme = pdfThemes[template];
     const fullName = clean(personal.fullName, 120) || "CV";
-    const photoBuffer = getPhotoBuffer(cv.photo);
+    const photoBuffer = getPhotoBuffer(photo);
 
     const W = 595.28;
     const H = 841.89;
@@ -871,11 +898,15 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       : [];
 
     const experience = Array.isArray(cv.experience)
-      ? cv.experience.filter((item) => item.role || item.company || item.description)
+      ? cv.experience.filter(
+          (item) => item.position || item.company || item.description
+        )
       : [];
 
     const education = Array.isArray(cv.education)
-      ? cv.education.filter((item) => item.school || item.degree)
+      ? cv.education.filter(
+          (item) => item.school || item.degree || item.department
+        )
       : [];
 
     const projects = Array.isArray(cv.projects)
@@ -901,18 +932,31 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       },
     });
 
-    doc.registerFont("CV-Regular", path.join(__dirname, "fonts", "DejaVuSans.ttf"));
-    doc.registerFont("CV-Bold", path.join(__dirname, "fonts", "DejaVuSans-Bold.ttf"));
+    doc.registerFont(
+      "CV-Regular",
+      path.join(__dirname, "fonts", "DejaVuSans.ttf")
+    );
+
+    doc.registerFont(
+      "CV-Bold",
+      path.join(__dirname, "fonts", "DejaVuSans-Bold.ttf")
+    );
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      'attachment; filename="CV.pdf"'
+    );
 
     doc.pipe(res);
 
-    const font = (bold = false) => bold ? "CV-Bold" : "CV-Regular";
+    const font = (bold = false) =>
+      bold ? "CV-Bold" : "CV-Regular";
 
     let mainX = M;
     let mainWidth = usableWidth;
     let mainY = TOP;
     let sidebarY = TOP;
-    let pageNumber = 0;
 
     const isModern = template === "modern";
     const isMinimal = template === "minimal";
@@ -920,7 +964,10 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
     const isCreative = template === "creative";
     const isCorporate = template === "corporate";
 
-    // Her sayfanın arka planı.
+    // --------------------------------------------------
+    // SAYFA ARKA PLANI
+    // --------------------------------------------------
+
     const drawPageBackground = () => {
       if (isModern) {
         doc.save();
@@ -950,21 +997,34 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
     };
 
     doc.on("pageAdded", () => {
-      pageNumber++;
       drawPageBackground();
+
       mainY = isCreative ? 175 : isCorporate ? 165 : TOP;
     });
 
     drawPageBackground();
 
-    // Metin ekleme ve sayfa taşmasını kontrol etme.
-    const addText = (value, x, y, width, size = sizes.body, options = {}) => {
+    // --------------------------------------------------
+    // METİN EKLEME
+    // --------------------------------------------------
+
+    const addText = (
+      value,
+      x,
+      y,
+      width,
+      size = sizes.body,
+      options = {}
+    ) => {
       const text = clean(value);
       if (!text) return y;
 
       const selectedFont = font(Boolean(options.bold));
 
-      doc.font(selectedFont).fontSize(size).fillColor(options.color || theme.text);
+      doc
+        .font(selectedFont)
+        .fontSize(size)
+        .fillColor(options.color || theme.text);
 
       const height = doc.heightOfString(text, {
         width,
@@ -973,8 +1033,13 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
 
       if (y + height > BOTTOM && !options.noPageBreak) {
         doc.addPage();
+
         y = isCreative ? 175 : isCorporate ? 165 : TOP;
-        doc.font(selectedFont).fontSize(size).fillColor(options.color || theme.text);
+
+        doc
+          .font(selectedFont)
+          .fontSize(size)
+          .fillColor(options.color || theme.text);
       }
 
       doc.text(text, x, y, {
@@ -1005,10 +1070,14 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       );
 
       doc.save();
-      doc.moveTo(x, y).lineTo(x + width, y)
+
+      doc
+        .moveTo(x, y)
+        .lineTo(x + width, y)
         .lineWidth(options.lineWidth || 0.8)
         .strokeColor(lineColor)
         .stroke();
+
       doc.restore();
 
       return y + 12;
@@ -1045,11 +1114,13 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
 
       try {
         doc.save();
+
         doc.image(photoBuffer, x, y, {
           fit: [width, height],
           align: "center",
           valign: "center",
         });
+
         doc.restore();
       } catch (error) {
         console.error("PDF fotoğraf hatası:", error.message);
@@ -1059,8 +1130,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
     };
 
     // --------------------------------------------------
-    // ŞABLON 1: MODERN
-    // Koyu sol panel, fotoğraf, iletişim ve yetenekler.
+    // MODERN ŞABLON
     // --------------------------------------------------
 
     if (isModern) {
@@ -1121,38 +1191,70 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       ].map((item) => clean(item)).filter(Boolean);
 
       if (studentDetails.length) {
-        sidebarY = section("Eğitim Bilgisi", 28, sidebarY + 12, 140, {
-          color: "#FFFFFF",
-          lineColor: "#5799D5",
-        });
+        sidebarY = section(
+          "Eğitim Bilgisi",
+          28,
+          sidebarY + 12,
+          140,
+          {
+            color: "#FFFFFF",
+            lineColor: "#5799D5",
+          }
+        );
 
-        sidebarY = addText(studentDetails.join("\n"), 28, sidebarY, 140, sizes.contact, {
-          color: "#FFFFFF",
-          gap: 8,
-          noPageBreak: true,
-        });
+        sidebarY = addText(
+          studentDetails.join("\n"),
+          28,
+          sidebarY,
+          140,
+          sizes.contact,
+          {
+            color: "#FFFFFF",
+            gap: 8,
+            noPageBreak: true,
+          }
+        );
       }
 
       if (skills.length) {
-        sidebarY = section("Yetenekler", 28, sidebarY + 12, 140, {
-          color: "#FFFFFF",
-          lineColor: "#5799D5",
-        });
+        sidebarY = section(
+          "Yetenekler",
+          28,
+          sidebarY + 12,
+          140,
+          {
+            color: "#FFFFFF",
+            lineColor: "#5799D5",
+          }
+        );
 
         for (const skill of skills) {
-          sidebarY = addText(`• ${skill}`, 28, sidebarY, 140, sizes.contact, {
-            color: "#FFFFFF",
-            gap: 6,
-            noPageBreak: true,
-          });
+          sidebarY = addText(
+            `• ${skill}`,
+            28,
+            sidebarY,
+            140,
+            sizes.contact,
+            {
+              color: "#FFFFFF",
+              gap: 6,
+              noPageBreak: true,
+            }
+          );
         }
       }
 
       if (languages.length) {
-        sidebarY = section("Diller", 28, sidebarY + 12, 140, {
-          color: "#FFFFFF",
-          lineColor: "#5799D5",
-        });
+        sidebarY = section(
+          "Diller",
+          28,
+          sidebarY + 12,
+          140,
+          {
+            color: "#FFFFFF",
+            lineColor: "#5799D5",
+          }
+        );
 
         for (const item of languages) {
           sidebarY = addText(
@@ -1161,7 +1263,11 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
             sidebarY,
             140,
             sizes.contact,
-            { color: "#FFFFFF", gap: 6, noPageBreak: true }
+            {
+              color: "#FFFFFF",
+              gap: 6,
+              noPageBreak: true,
+            }
           );
         }
       }
@@ -1170,8 +1276,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
     }
 
     // --------------------------------------------------
-    // ŞABLON 2: MINIMAL
-    // Beyaz, sade, ferah tek sütun.
+    // MINIMAL ŞABLON
     // --------------------------------------------------
 
     if (isMinimal) {
@@ -1220,16 +1325,21 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       );
 
       doc.save();
-      doc.moveTo(M, mainY).lineTo(W - M, mainY)
-        .lineWidth(0.6).strokeColor("#D9DEE7").stroke();
+
+      doc
+        .moveTo(M, mainY)
+        .lineTo(W - M, mainY)
+        .lineWidth(0.6)
+        .strokeColor("#D9DEE7")
+        .stroke();
+
       doc.restore();
 
       mainY += 20;
     }
 
     // --------------------------------------------------
-    // ŞABLON 3: CLASSIC
-    // Ortalanmış başlık, geleneksel bölüm çizgileri.
+    // CLASSIC ŞABLON
     // --------------------------------------------------
 
     if (isClassic) {
@@ -1281,16 +1391,21 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       }
 
       doc.save();
-      doc.moveTo(M, mainY).lineTo(W - M, mainY)
-        .lineWidth(1.5).strokeColor(theme.accent).stroke();
+
+      doc
+        .moveTo(M, mainY)
+        .lineTo(W - M, mainY)
+        .lineWidth(1.5)
+        .strokeColor(theme.accent)
+        .stroke();
+
       doc.restore();
 
       mainY += 18;
     }
 
     // --------------------------------------------------
-    // ŞABLON 4: CREATIVE
-    // Renkli başlık, fotoğraf ve özgün düzen.
+    // CREATIVE ŞABLON
     // --------------------------------------------------
 
     if (isCreative) {
@@ -1342,8 +1457,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
     }
 
     // --------------------------------------------------
-    // ŞABLON 5: CORPORATE
-    // Üst başlık, sol bilgi paneli ve sağ içerik.
+    // CORPORATE ŞABLON
     // --------------------------------------------------
 
     if (isCorporate) {
@@ -1418,36 +1532,68 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       ].map((item) => clean(item)).filter(Boolean);
 
       if (studentDetails.length) {
-        leftY = section("Eğitim Bilgisi", 28, leftY + 10, 145, {
-          color: theme.primary,
-          lineColor: theme.accent,
-        });
+        leftY = section(
+          "Eğitim Bilgisi",
+          28,
+          leftY + 10,
+          145,
+          {
+            color: theme.primary,
+            lineColor: theme.accent,
+          }
+        );
 
-        leftY = addText(studentDetails.join("\n"), 28, leftY, 145, sizes.contact, {
-          color: theme.text,
-          gap: 7,
-        });
+        leftY = addText(
+          studentDetails.join("\n"),
+          28,
+          leftY,
+          145,
+          sizes.contact,
+          {
+            color: theme.text,
+            gap: 7,
+          }
+        );
       }
 
       if (skills.length) {
-        leftY = section("Yetkinlikler", 28, leftY + 10, 145, {
-          color: theme.primary,
-          lineColor: theme.accent,
-        });
+        leftY = section(
+          "Yetkinlikler",
+          28,
+          leftY + 10,
+          145,
+          {
+            color: theme.primary,
+            lineColor: theme.accent,
+          }
+        );
 
         for (const skill of skills) {
-          leftY = addText(`• ${skill}`, 28, leftY, 145, sizes.contact, {
-            color: theme.text,
-            gap: 6,
-          });
+          leftY = addText(
+            `• ${skill}`,
+            28,
+            leftY,
+            145,
+            sizes.contact,
+            {
+              color: theme.text,
+              gap: 6,
+            }
+          );
         }
       }
 
       if (languages.length) {
-        leftY = section("Diller", 28, leftY + 10, 145, {
-          color: theme.primary,
-          lineColor: theme.accent,
-        });
+        leftY = section(
+          "Diller",
+          28,
+          leftY + 10,
+          145,
+          {
+            color: theme.primary,
+            lineColor: theme.accent,
+          }
+        );
 
         for (const item of languages) {
           leftY = addText(
@@ -1456,7 +1602,10 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
             leftY,
             145,
             sizes.contact,
-            { color: theme.text, gap: 6 }
+            {
+              color: theme.text,
+              gap: 6,
+            }
           );
         }
       }
@@ -1474,7 +1623,7 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       mainY += 5;
     };
 
-    if (cv.mode === "student") {
+    if (mode === "student") {
       const studentInfo = [
         student.school,
         student.grade,
@@ -1484,32 +1633,57 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
           : "",
       ].map((item) => clean(item)).filter(Boolean);
 
-      if (!twoColumn && !isCorporate && studentInfo.length) {
+      if (!isModern && !isCorporate && studentInfo.length) {
         drawMainSection("Öğrenci Profili", (y) =>
-          addText(studentInfo.join(" | "), mainX, y, mainWidth, sizes.body)
+          addText(
+            studentInfo.join(" | "),
+            mainX,
+            y,
+            mainWidth,
+            sizes.body
+          )
         );
       }
 
       if (clean(student.objective)) {
         drawMainSection("Kariyer Hedefi", (y) =>
-          addText(student.objective, mainX, y, mainWidth, sizes.body)
+          addText(
+            student.objective,
+            mainX,
+            y,
+            mainWidth,
+            sizes.body
+          )
         );
       }
     }
 
     if (clean(personal.summary)) {
-      drawMainSection(isClassic ? "Hakkımda" : "Profil", (y) =>
-        addText(personal.summary, mainX, y, mainWidth, sizes.body)
+      drawMainSection(
+        isClassic ? "Hakkımda" : "Profil",
+        (y) =>
+          addText(
+            personal.summary,
+            mainX,
+            y,
+            mainWidth,
+            sizes.body
+          )
       );
     }
+
+    // --------------------------------------------------
+    // DENEYİM
+    // --------------------------------------------------
 
     if (experience.length) {
       drawMainSection("İş Deneyimi", (y) => {
         experience.forEach((item) => {
           y = entry(
-            [clean(item.role), clean(item.company)].filter(Boolean).join(" — "),
-            [clean(item.location), dateRange(item.start, item.end)]
-              .filter(Boolean).join(" | "),
+            [clean(item.position), clean(item.company)]
+              .filter(Boolean)
+              .join(" — "),
+            dateRange(item.startDate, item.endDate),
             item.description,
             mainX,
             y,
@@ -1521,14 +1695,22 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       });
     }
 
+    // --------------------------------------------------
+    // EĞİTİM
+    // --------------------------------------------------
+
     if (education.length) {
       drawMainSection("Eğitim", (y) => {
         education.forEach((item) => {
           y = entry(
-            [clean(item.degree), clean(item.school)].filter(Boolean).join(" — "),
-            [clean(item.location), dateRange(item.start, item.end)]
-              .filter(Boolean).join(" | "),
-            "",
+            [clean(item.degree), clean(item.school)]
+              .filter(Boolean)
+              .join(" — "),
+            [
+              clean(item.department),
+              dateRange(item.startDate, item.endDate),
+            ].filter(Boolean).join(" | "),
+            item.description,
             mainX,
             y,
             mainWidth
@@ -1538,13 +1720,19 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
         return y;
       });
     }
+
+    // --------------------------------------------------
+    // PROJELER
+    // --------------------------------------------------
 
     if (projects.length) {
       drawMainSection("Projeler", (y) => {
         projects.forEach((item) => {
           y = entry(
             item.name,
-            [clean(item.role), clean(item.date)].filter(Boolean).join(" | "),
+            [clean(item.role), clean(item.date)]
+              .filter(Boolean)
+              .join(" | "),
             item.description,
             mainX,
             y,
@@ -1555,13 +1743,19 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
         return y;
       });
     }
+
+    // --------------------------------------------------
+    // ETKİNLİKLER
+    // --------------------------------------------------
 
     if (activities.length) {
       drawMainSection("Kulüp ve Etkinlikler", (y) => {
         activities.forEach((item) => {
           y = entry(
             item.name,
-            [clean(item.role), clean(item.date)].filter(Boolean).join(" | "),
+            [clean(item.organization), clean(item.date)]
+              .filter(Boolean)
+              .join(" | "),
             item.description,
             mainX,
             y,
@@ -1573,12 +1767,18 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       });
     }
 
+    // --------------------------------------------------
+    // SERTİFİKALAR
+    // --------------------------------------------------
+
     if (certificates.length) {
       drawMainSection("Sertifikalar", (y) => {
         certificates.forEach((item) => {
           y = entry(
             item.name,
-            [clean(item.issuer), clean(item.date)].filter(Boolean).join(" | "),
+            [clean(item.institution), clean(item.date)]
+              .filter(Boolean)
+              .join(" | "),
             "",
             mainX,
             y,
@@ -1590,11 +1790,25 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
       });
     }
 
+    // --------------------------------------------------
+    // YETENEKLER
+    // --------------------------------------------------
+
     if (!isModern && !isCorporate && skills.length) {
       drawMainSection("Yetenekler", (y) =>
-        addText(skills.join("   •   "), mainX, y, mainWidth, sizes.body)
+        addText(
+          skills.join("   •   "),
+          mainX,
+          y,
+          mainWidth,
+          sizes.body
+        )
       );
     }
+
+    // --------------------------------------------------
+    // DİLLER
+    // --------------------------------------------------
 
     if (!isModern && !isCorporate && languages.length) {
       drawMainSection("Diller", (y) =>
@@ -1625,7 +1839,8 @@ app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
     ) {
       doc.switchToPage(pageIndex);
 
-      doc.font("CV-Regular")
+      doc
+        .font("CV-Regular")
         .fontSize(8)
         .fillColor(theme.muted)
         .text(
