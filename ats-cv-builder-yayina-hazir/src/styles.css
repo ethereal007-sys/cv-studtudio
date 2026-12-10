@@ -2306,3 +2306,101 @@ button:disabled {
     -webkit-print-color-adjust: exact;
   }
 }
+/* CV ÖNİZLEME - MERKEZLEME VE HİZALAMA */
+
+.builder-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
+  width: 100%;
+  gap: 19px;
+  align-items: start;
+}
+
+.editor-panel,
+.preview-area {
+  width: 100%;
+  min-width: 0;
+  justify-self: stretch;
+}
+
+.preview-area {
+  overflow: hidden;
+}
+
+.paper-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 20px;
+  overflow-x: auto;
+}
+
+.paper {
+  display: flex;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  position: relative;
+  left: auto;
+  transform: none;
+}
+
+.cv-two-column {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.cv-two-column .cv-sidebar {
+  flex: 0 0 36%;
+  min-width: 0;
+}
+
+.cv-two-column .cv-main {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.cv-single-column,
+.cv-creative-layout {
+  display: block;
+  width: 100%;
+  margin: 0 auto;
+}
+
+@media (max-width: 1150px) {
+  .builder-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .preview-area {
+    width: 100%;
+    max-width: none;
+  }
+
+  .paper-wrap {
+    justify-content: center;
+  }
+
+  .paper {
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .paper-wrap {
+    padding: 9px;
+  }
+
+  .paper {
+    width: 100%;
+    max-width: 600px;
+  }
+
+  .cv-two-column .cv-sidebar {
+    flex-basis: 38%;
+  }
+}
