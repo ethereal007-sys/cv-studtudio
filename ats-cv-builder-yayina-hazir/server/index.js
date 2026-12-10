@@ -11,7 +11,7 @@ const app = express();
 
 app.set("trust proxy", 1);
 app.use(cors());
-app.use(express.json({ limit: "6mb" }));
+app.use(express.json({ limit: "8mb" }));
 
 const clean = (value, max = 4000) =>
   String(value ?? "").trim().slice(0, max);
@@ -946,6 +946,52 @@ const pdfThemes = {
 };
 
 // --------------------------------------------------
+// PDF FOTOĞRAF KONTROLÜ
+// --------------------------------------------------
+
+function getPhotoBuffer(photo) {
+  if (!photo) return null;
+
+  if (typeof photo !== "string") {
+    throw new Error("Fotoğraf biçimi geçersiz.");
+  }
+
+  const match = photo.match(
+    /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/
+  );
+
+  if (!match) {
+    throw new Error(
+      "Fotoğraf PNG veya JPG biçiminde olmalıdır."
+    );
+  }
+
+  const buffer = Buffer.from(match[2], "base64");
+
+  if (buffer.length > 4 * 1024 * 1024) {
+    throw new Error("Fotoğraf 4 MB sınırını aşamaz.");
+  }
+
+  const isPNG =
+    buffer.length > 8 &&
+    buffer.subarray(0, 8).equals(
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+    );
+
+  const isJPEG =
+    buffer.length > 3 &&
+    buffer[0] === 0xff &&
+    buffer[1] === 0xd8 &&
+    buffer[2] === 0xff;
+
+  if (!isPNG && !isJPEG) {
+    throw new Error("Fotoğraf dosyası okunamadı.");
+  }
+
+  return buffer;
+}
+
+// --------------------------------------------------
 // PDF OLUŞTURMA
 // --------------------------------------------------
 
@@ -954,6 +1000,8 @@ app.post(
   rateLimit,
   requireAccess,
   (req, res) => {
+    let doc;
+
     try {
       const cv = req.body || {};
       const personal = cv.personal || {};
@@ -973,8 +1021,8 @@ app.post(
         : "modern";
 
       const theme = pdfThemes[template];
-
       const fullName = clean(personal.fullName, 120) || "CV";
+      const photoBuffer = getPhotoBuffer(cv.photo);
 
       const safeFileName =
         fullName
@@ -982,42 +1030,11 @@ app.post(
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-|-$/g, "") || "resume";
 
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="cv-${safeFileName}.pdf"`
-      );
-
-      const doc = new PDFDocument({
-        size: "A4",
-        margins: {
-          top: 42,
-          bottom: 42,
-          left: 48,
-          right: 48,
-        },
-        info: {
-          Title: `${fullName} - CV`,
-          Author: fullName,
-          Subject: "Özgeçmiş",
-        },
-      });
-
-      doc.pipe(res);
-
-      doc.registerFont(
-        "CV-Regular",
-        path.join(__dirname, "fonts", "DejaVuSans.ttf")
-      );
-
-      doc.registerFont(
-        "CV-Bold",
-        path.join(__dirname, "fonts", "DejaVuSans-Bold.ttf")
-      );
-
       const pageWidth = 595.28;
       const pageHeight = 841.89;
       const margin = 48;
+      const topY = 48;
+      const bottomY = pageHeight - 48;
       const usableWidth = pageWidth - margin * 2;
 
       const twoColumn = [
@@ -1026,171 +1043,21 @@ app.post(
         "corporate",
       ].includes(template);
 
-      const isMinimal = template === "minimal";
+      const sidebarWidth = template === "modern" ? 165 : 155;
+      const sidebarX = margin;
+      const sidebarInnerX = sidebarX + 12;
+      const sidebarInnerWidth = sidebarWidth - 24;
+
+      // Ana sütun bütün sayfalarda aynı yerde kalır.
+      const mainX = twoColumn
+        ? margin + sidebarWidth + 24
+        : margin;
+
+      const mainWidth = twoColumn
+        ? pageWidth - margin - mainX
+        : usableWidth;
+
       const isClassic = template === "classic";
-
-      let mainX = margin;
-      let mainWidth = usableWidth;
-      let mainY = 48;
-      let sidebarX = margin;
-      let sidebarWidth = 0;
-      let sidebarY = 0;
-      let firstPage = true;
-
-      if (twoColumn) {
-        sidebarWidth = template === "modern" ? 165 : 155;
-        mainX = margin + sidebarWidth + 24;
-        mainWidth = pageWidth - margin - mainX;
-        sidebarX = margin;
-      }
-
-      const font = (bold = false) =>
-        bold ? "CV-Bold" : "CV-Regular";
-
-      const addText = (
-        value,
-        x,
-        y,
-        width,
-        size = sizes.body,
-        options = {}
-      ) => {
-        const text = clean(value);
-
-        if (!text) return y;
-
-        doc
-          .font(font(Boolean(options.bold)))
-          .fontSize(size)
-          .fillColor(options.color || theme.text);
-
-        const height = doc.heightOfString(text, {
-          width,
-          lineGap: 3,
-        });
-
-        doc.text(text, x, y, {
-          width,
-          lineGap: 3,
-        });
-
-        return y + height + (options.gap ?? 7);
-      };
-
-      const ensureSpace = (y, needed = 40) => {
-        if (y + needed > pageHeight - 48) {
-          doc.addPage();
-          firstPage = false;
-
-          if (twoColumn) {
-            mainX = margin;
-            mainWidth = usableWidth;
-          }
-
-          return 48;
-        }
-
-        return y;
-      };
-
-      const drawSection = (
-        title,
-        x,
-        y,
-        width,
-        sidebar = false
-      ) => {
-        y = ensureSpace(y, 38);
-
-        y = addText(
-          clean(title).toLocaleUpperCase("tr-TR"),
-          x,
-          y,
-          width,
-          sizes.section,
-          {
-            bold: true,
-            color: sidebar
-              ? theme.sidebarText
-              : theme.primary,
-            gap: 6,
-          }
-        );
-
-        doc
-          .moveTo(x, y)
-          .lineTo(x + width, y)
-          .lineWidth(0.8)
-          .strokeColor(
-            sidebar ? "#FFFFFF88" : theme.accent
-          )
-          .stroke();
-
-        return y + 12;
-      };
-
-      const drawEntry = (
-        title,
-        subtitle,
-        description,
-        x,
-        y,
-        width,
-        sidebar = false
-      ) => {
-        const textColor = sidebar
-          ? theme.sidebarText
-          : theme.text;
-
-        if (clean(title)) {
-          y = ensureSpace(y, 35);
-
-          y = addText(
-            title,
-            x,
-            y,
-            width,
-            sizes.item,
-            {
-              bold: true,
-              color: textColor,
-              gap: 3,
-            }
-          );
-        }
-
-        if (clean(subtitle)) {
-          y = addText(
-            subtitle,
-            x,
-            y,
-            width,
-            sizes.contact,
-            {
-              color: sidebar
-                ? "#E2E8F0"
-                : theme.muted,
-              gap: 4,
-            }
-          );
-        }
-
-        if (clean(description)) {
-          y = addText(
-            description,
-            x,
-            y,
-            width,
-            sizes.body,
-            {
-              color: textColor,
-              gap: 10,
-            }
-          );
-        }
-
-        return y;
-      };
 
       const contactItems = [
         personal.email,
@@ -1238,66 +1105,262 @@ app.post(
         ? cv.certificates.filter((item) => item.name)
         : [];
 
+      doc = new PDFDocument({
+        size: "A4",
+        margins: {
+          top: 42,
+          bottom: 42,
+          left: 48,
+          right: 48,
+        },
+        bufferPages: true,
+        info: {
+          Title: `${fullName} - CV`,
+          Author: fullName,
+          Subject: "Özgeçmiş",
+        },
+      });
+
+      doc.registerFont(
+        "CV-Regular",
+        path.join(__dirname, "fonts", "DejaVuSans.ttf")
+      );
+
+      doc.registerFont(
+        "CV-Bold",
+        path.join(__dirname, "fonts", "DejaVuSans-Bold.ttf")
+      );
+
+      doc.pipe(res);
+
+      const font = (bold = false) =>
+        bold ? "CV-Bold" : "CV-Regular";
+
+      let mainY = topY;
+      let sidebarY = topY;
+      let currentPage = 0;
+
+      // Her yeni sayfada aynı arka plan ve sütun düzeni.
+      const drawPageBackground = () => {
+        if (twoColumn) {
+          doc
+            .save()
+            .rect(0, 0, sidebarWidth + margin + 12, pageHeight)
+            .fill(theme.sidebar)
+            .restore();
+        }
+      };
+
+      doc.on("pageAdded", () => {
+        currentPage++;
+        drawPageBackground();
+        mainY = topY;
+      });
+
+      drawPageBackground();
+
+      const addText = (
+        value,
+        x,
+        y,
+        width,
+        size = sizes.body,
+        options = {}
+      ) => {
+        const text = clean(value);
+
+        if (!text) return y;
+
+        const selectedFont = font(Boolean(options.bold));
+
+        doc
+          .font(selectedFont)
+          .fontSize(size)
+          .fillColor(options.color || theme.text);
+
+        const height = doc.heightOfString(text, {
+          width,
+          lineGap: 3,
+        });
+
+        if (
+          !options.noPageBreak &&
+          y + height > bottomY
+        ) {
+          doc.addPage();
+          y = topY;
+
+          doc
+            .font(selectedFont)
+            .fontSize(size)
+            .fillColor(options.color || theme.text);
+        }
+
+        doc.text(text, x, y, {
+          width,
+          lineGap: 3,
+          continued: false,
+        });
+
+        return y + height + (options.gap ?? 7);
+      };
+
+      const drawSection = (
+        title,
+        x,
+        y,
+        width,
+        sidebar = false
+      ) => {
+        y = addText(
+          clean(title).toLocaleUpperCase("tr-TR"),
+          x,
+          y,
+          width,
+          sizes.section,
+          {
+            bold: true,
+            color: sidebar
+              ? theme.sidebarText
+              : theme.primary,
+            gap: 6,
+          }
+        );
+
+        doc
+          .moveTo(x, y)
+          .lineTo(x + width, y)
+          .lineWidth(0.8)
+          .strokeColor(
+            sidebar ? theme.sidebarText : theme.accent
+          )
+          .stroke();
+
+        return y + 12;
+      };
+
+      const drawEntry = (
+        title,
+        subtitle,
+        description,
+        x,
+        y,
+        width
+      ) => {
+        if (clean(title)) {
+          y = addText(
+            title,
+            x,
+            y,
+            width,
+            sizes.item,
+            {
+              bold: true,
+              color: theme.text,
+              gap: 3,
+            }
+          );
+        }
+
+        if (clean(subtitle)) {
+          y = addText(
+            subtitle,
+            x,
+            y,
+            width,
+            sizes.contact,
+            {
+              color: theme.muted,
+              gap: 4,
+            }
+          );
+        }
+
+        if (clean(description)) {
+          y = addText(
+            description,
+            x,
+            y,
+            width,
+            sizes.body,
+            {
+              color: theme.text,
+              gap: 10,
+            }
+          );
+        }
+
+        return y;
+      };
+
       // --------------------------------------------------
-      // İLK SAYFA TASARIMI
+      // İLK SAYFA ÜST ALANI
       // --------------------------------------------------
 
       if (twoColumn) {
-        doc
-          .rect(
-            sidebarX,
-            0,
-            sidebarWidth + 12,
-            pageHeight
-          )
-          .fill(theme.sidebar);
+        let photoY = topY;
 
-        sidebarY = 45;
+        if (photoBuffer) {
+          try {
+            doc.image(photoBuffer, sidebarInnerX, photoY, {
+              fit: [sidebarInnerWidth, 112],
+              align: "center",
+              valign: "center",
+            });
+
+            photoY += 124;
+          } catch (imageError) {
+            console.error("PDF fotoğraf hatası:", imageError.message);
+          }
+        }
 
         sidebarY = addText(
           fullName,
-          sidebarX + 12,
-          sidebarY,
-          sidebarWidth - 24,
+          sidebarInnerX,
+          photoY,
+          sidebarInnerWidth,
           sizes.name,
           {
             bold: true,
             color: theme.sidebarText,
             gap: 8,
+            noPageBreak: true,
           }
         );
 
         sidebarY = addText(
           personal.headline,
-          sidebarX + 12,
+          sidebarInnerX,
           sidebarY,
-          sidebarWidth - 24,
+          sidebarInnerWidth,
           sizes.contact,
           {
             color: theme.sidebarText,
             gap: 18,
+            noPageBreak: true,
           }
         );
 
         if (contactItems.length) {
           sidebarY = drawSection(
             "İletişim",
-            sidebarX + 12,
+            sidebarInnerX,
             sidebarY,
-            sidebarWidth - 24,
+            sidebarInnerWidth,
             true
           );
 
           contactItems.forEach((item) => {
             sidebarY = addText(
               item,
-              sidebarX + 12,
+              sidebarInnerX,
               sidebarY,
-              sidebarWidth - 24,
+              sidebarInnerWidth,
               sizes.contact,
               {
                 color: theme.sidebarText,
                 gap: 9,
+                noPageBreak: true,
               }
             );
           });
@@ -1306,28 +1369,34 @@ app.post(
         if (student.school || student.department || student.grade) {
           sidebarY = drawSection(
             "Eğitim Bilgisi",
-            sidebarX + 12,
+            sidebarInnerX,
             sidebarY + 8,
-            sidebarWidth - 24,
+            sidebarInnerWidth,
             true
           );
 
+          const studentDetails = [
+            student.school,
+            student.department,
+            student.grade,
+            student.expectedGraduation
+              ? `Mezuniyet: ${student.expectedGraduation}`
+              : "",
+          ]
+            .map((item) => clean(item))
+            .filter(Boolean)
+            .join("\n");
+
           sidebarY = addText(
-            [
-              student.school,
-              student.department,
-              student.grade,
-              student.expectedGraduation
-                ? `Mezuniyet: ${student.expectedGraduation}`
-                : "",
-            ].map((item) => clean(item)).filter(Boolean).join("\n"),
-            sidebarX + 12,
+            studentDetails,
+            sidebarInnerX,
             sidebarY,
-            sidebarWidth - 24,
+            sidebarInnerWidth,
             sizes.contact,
             {
               color: theme.sidebarText,
               gap: 8,
+              noPageBreak: true,
             }
           );
         }
@@ -1335,22 +1404,23 @@ app.post(
         if (skills.length) {
           sidebarY = drawSection(
             "Yetenekler",
-            sidebarX + 12,
+            sidebarInnerX,
             sidebarY + 8,
-            sidebarWidth - 24,
+            sidebarInnerWidth,
             true
           );
 
           skills.forEach((skill) => {
             sidebarY = addText(
               `• ${skill}`,
-              sidebarX + 12,
+              sidebarInnerX,
               sidebarY,
-              sidebarWidth - 24,
+              sidebarInnerWidth,
               sizes.contact,
               {
                 color: theme.sidebarText,
                 gap: 6,
+                noPageBreak: true,
               }
             );
           });
@@ -1359,22 +1429,23 @@ app.post(
         if (languages.length) {
           sidebarY = drawSection(
             "Diller",
-            sidebarX + 12,
+            sidebarInnerX,
             sidebarY + 8,
-            sidebarWidth - 24,
+            sidebarInnerWidth,
             true
           );
 
           languages.forEach((item) => {
             sidebarY = addText(
               `${clean(item.name)}${item.level ? ` (${clean(item.level)})` : ""}`,
-              sidebarX + 12,
+              sidebarInnerX,
               sidebarY,
-              sidebarWidth - 24,
+              sidebarInnerWidth,
               sizes.contact,
               {
                 color: theme.sidebarText,
                 gap: 6,
+                noPageBreak: true,
               }
             );
           });
@@ -1382,16 +1453,20 @@ app.post(
 
         if (template === "creative") {
           doc
-            .rect(
-              mainX - 8,
-              42,
-              mainWidth + 8,
-              5
-            )
+            .rect(mainX - 8, 42, mainWidth + 8, 5)
             .fill(theme.accent);
         }
       } else {
-        // Minimal ve Classic üst başlık
+        if (photoBuffer && template === "minimal") {
+          try {
+            doc.image(photoBuffer, pageWidth - margin - 90, 45, {
+              fit: [90, 90],
+            });
+          } catch (imageError) {
+            console.error("PDF fotoğraf hatası:", imageError.message);
+          }
+        }
+
         if (isClassic) {
           doc
             .moveTo(margin, 42)
@@ -1405,7 +1480,7 @@ app.post(
           fullName,
           margin,
           isClassic ? 58 : 45,
-          usableWidth,
+          usableWidth - (photoBuffer && template === "minimal" ? 105 : 0),
           sizes.name,
           {
             bold: true,
@@ -1455,10 +1530,6 @@ app.post(
       // --------------------------------------------------
 
       const drawMainSection = (title, callback) => {
-        if (twoColumn && firstPage) {
-          mainY = Math.max(mainY, 48);
-        }
-
         mainY = drawSection(
           title,
           mainX,
@@ -1478,7 +1549,9 @@ app.post(
           student.expectedGraduation
             ? `Beklenen mezuniyet: ${clean(student.expectedGraduation)}`
             : "",
-        ].map((item) => clean(item)).filter(Boolean);
+        ]
+          .map((item) => clean(item))
+          .filter(Boolean);
 
         if (!twoColumn && studentInfo.length) {
           drawMainSection("Öğrenci Profili", (y) =>
@@ -1625,7 +1698,6 @@ app.post(
         });
       }
 
-      // Minimal ve Classic şablonlarda yetenek/dil ana sütunda.
       if (!twoColumn && skills.length) {
         drawMainSection("Yetenekler", (y) =>
           addText(
@@ -1668,21 +1740,19 @@ app.post(
       ) {
         doc.switchToPage(pageIndex);
 
-        if (pages.count > 1) {
-          doc
-            .font("CV-Regular")
-            .fontSize(8)
-            .fillColor(theme.muted)
-            .text(
-              `${pageIndex + 1} / ${pages.count}`,
-              margin,
-              pageHeight - 30,
-              {
-                width: usableWidth,
-                align: "right",
-              }
-            );
-        }
+        doc
+          .font("CV-Regular")
+          .fontSize(8)
+          .fillColor(theme.muted)
+          .text(
+            `${pageIndex + 1} / ${pages.count}`,
+            margin,
+            pageHeight - 30,
+            {
+              width: usableWidth,
+              align: "right",
+            }
+          );
       }
 
       doc.end();
@@ -1691,8 +1761,10 @@ app.post(
 
       if (!res.headersSent) {
         res.status(500).json({
-          error: "PDF oluşturulurken bir hata oluştu.",
+          error: error.message || "PDF oluşturulurken bir hata oluştu.",
         });
+      } else if (doc) {
+        doc.destroy(error);
       } else {
         res.end();
       }
