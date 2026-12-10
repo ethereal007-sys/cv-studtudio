@@ -2562,3 +2562,113 @@ button:disabled {
 .mock-corporate-main strong {
   background: #354e70;
 }
+
+/* CV ÖN İZLEME - HİZALAMA DÜZELTMESİ */
+
+.builder-layout {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
+  align-items: start;
+}
+
+.editor-panel,
+.preview-area {
+  min-width: 0;
+  width: 100%;
+}
+
+.preview-area {
+  overflow: hidden;
+}
+
+.paper-wrap {
+  width: 100%;
+  min-width: 0;
+  padding: 20px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  overflow-x: auto;
+}
+
+.paper {
+  box-sizing: border-box;
+  position: relative;
+  left: auto;
+  transform: none;
+  flex: 0 0 100%;
+  width: 100%;
+  max-width: 600px;
+  min-width: 0;
+  margin: 0 auto;
+}
+
+/* İki sütunlu şablonlar */
+.paper.cv-two-column {
+  display: flex !important;
+  flex-direction: row !important;
+  grid-template-columns: none !important;
+  align-items: stretch;
+}
+
+.paper.cv-two-column .cv-sidebar {
+  box-sizing: border-box;
+  width: 36% !important;
+  min-width: 0;
+  flex: 0 0 36% !important;
+}
+
+.paper.cv-two-column .cv-main {
+  box-sizing: border-box;
+  width: 64%;
+  min-width: 0;
+  flex: 1 1 64%;
+}
+
+/* Tek sütunlu şablonlar */
+.paper.cv-single-column,
+.paper.cv-creative-layout {
+  display: block !important;
+  width: 100%;
+  max-width: 600px;
+  min-width: 0;
+  margin: 0 auto;
+}
+
+/* Tablet */
+@media (max-width: 1150px) {
+  .builder-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .preview-area {
+    width: 100%;
+    max-width: none;
+  }
+
+  .paper-wrap {
+    justify-content: center;
+  }
+}
+
+/* Telefon */
+@media (max-width: 560px) {
+  .paper-wrap {
+    padding: 9px;
+  }
+
+  .paper {
+    width: 100%;
+    max-width: 600px;
+  }
+
+  .paper.cv-two-column .cv-sidebar {
+    width: 38% !important;
+    flex-basis: 38% !important;
+  }
+
+  .paper.cv-two-column .cv-main {
+    width: 62%;
+  }
+}
