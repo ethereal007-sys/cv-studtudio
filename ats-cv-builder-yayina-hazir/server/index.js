@@ -31,10 +31,7 @@ const rateLimit = (req, res, next) => {
   const limit = requestCounts.get(ip);
 
   if (!limit || now > limit.resetAt) {
-    requestCounts.set(ip, {
-      count: 1,
-      resetAt: now + 60000,
-    });
+    requestCounts.set(ip, { count: 1, resetAt: now + 60000 });
     return next();
   }
 
@@ -52,39 +49,26 @@ const rateLimit = (req, res, next) => {
 // SUPABASE
 // --------------------------------------------------
 
-const SUPABASE_URL = clean(process.env.SUPABASE_URL, 300)
-  .replace(/\/+$/, "");
-
-const SUPABASE_KEY = clean(
-  process.env.SUPABASE_SERVICE_ROLE_KEY,
-  500
-);
-
-const hasSupabaseConfig = Boolean(
-  SUPABASE_URL && SUPABASE_KEY
-);
+const SUPABASE_URL = clean(process.env.SUPABASE_URL, 300).replace(/\/+$/, "");
+const SUPABASE_KEY = clean(process.env.SUPABASE_SERVICE_ROLE_KEY, 500);
+const hasSupabaseConfig = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
 async function supabaseRequest(endpoint, options = {}) {
   if (!hasSupabaseConfig) {
     throw new Error("Supabase ortam değişkenleri eksik.");
   }
 
-  const response = await fetch(
-    `${SUPABASE_URL}/rest/v1/${endpoint}`,
-    {
-      method: options.method || "GET",
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-        "Content-Type": "application/json",
-        Prefer: options.prefer || "return=representation",
-        ...options.headers,
-      },
-      body: options.body
-        ? JSON.stringify(options.body)
-        : undefined,
-    }
-  );
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/${endpoint}`, {
+    method: options.method || "GET",
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${SUPABASE_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: options.prefer || "return=representation",
+      ...options.headers,
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
 
   const responseText = await response.text();
   let data = [];
@@ -98,12 +82,7 @@ async function supabaseRequest(endpoint, options = {}) {
   }
 
   if (!response.ok) {
-    console.error(
-      "Supabase hata kodu:",
-      response.status,
-      data?.message || data?.code || "Bilinmeyen hata"
-    );
-
+    console.error("Supabase hata kodu:", response.status);
     throw new Error("Veritabanı işlemi başarısız.");
   }
 
@@ -127,7 +106,6 @@ const getCookie = (req, name) => {
 
   for (const cookie of cookieHeader.split(";")) {
     const separator = cookie.indexOf("=");
-
     if (separator === -1) continue;
 
     const key = cookie.slice(0, separator).trim();
@@ -182,10 +160,7 @@ async function findCodeByHash(codeHash) {
     limit: "1",
   });
 
-  const rows = await supabaseRequest(
-    `access_codes?${query.toString()}`
-  );
-
+  const rows = await supabaseRequest(`access_codes?${query.toString()}`);
   return rows[0] || null;
 }
 
@@ -197,10 +172,7 @@ async function findCodeByDevice(deviceHash) {
     limit: "1",
   });
 
-  const rows = await supabaseRequest(
-    `access_codes?${query.toString()}`
-  );
-
+  const rows = await supabaseRequest(`access_codes?${query.toString()}`);
   return rows[0] || null;
 }
 
@@ -220,8 +192,7 @@ async function requireAccess(req, res, next) {
       });
     }
 
-    const deviceHash = sha256(token);
-    const access = await findCodeByDevice(deviceHash);
+    const access = await findCodeByDevice(sha256(token));
 
     if (!access) {
       return res.status(403).json({
@@ -232,7 +203,6 @@ async function requireAccess(req, res, next) {
     next();
   } catch (error) {
     console.error("Yetki kontrolü:", error.message);
-
     res.status(503).json({
       error: "Erişim kontrolü yapılamadı.",
     });
@@ -246,7 +216,6 @@ async function requireAccess(req, res, next) {
 app.get("/api/access/status", async (req, res) => {
   try {
     const token = getDeviceToken(req, res);
-    const deviceHash = sha256(token);
 
     if (!hasSupabaseConfig) {
       return res.status(503).json({
@@ -255,14 +224,11 @@ app.get("/api/access/status", async (req, res) => {
       });
     }
 
-    const access = await findCodeByDevice(deviceHash);
+    const access = await findCodeByDevice(sha256(token));
 
-    res.json({
-      authorized: Boolean(access),
-    });
+    res.json({ authorized: Boolean(access) });
   } catch (error) {
     console.error("Erişim kontrolü:", error.message);
-
     res.status(503).json({
       authorized: false,
       error: "Erişim kontrolü şu anda yapılamıyor.",
@@ -295,7 +261,6 @@ app.post("/api/access/login", rateLimit, async (req, res) => {
     const token = getDeviceToken(req, res);
     const deviceHash = sha256(token);
     const codeHash = sha256(code);
-
     const record = await findCodeByHash(codeHash);
 
     if (!record || !record.is_active) {
@@ -311,16 +276,13 @@ app.post("/api/access/login", rateLimit, async (req, res) => {
         is_active: "eq.true",
       });
 
-      await supabaseRequest(
-        `access_codes?${query.toString()}`,
-        {
-          method: "PATCH",
-          body: {
-            device_hash: deviceHash,
-            activated_at: new Date().toISOString(),
-          },
-        }
-      );
+      await supabaseRequest(`access_codes?${query.toString()}`, {
+        method: "PATCH",
+        body: {
+          device_hash: deviceHash,
+          activated_at: new Date().toISOString(),
+        },
+      });
     }
 
     const updatedRecord = await findCodeByHash(codeHash);
@@ -335,13 +297,9 @@ app.post("/api/access/login", rateLimit, async (req, res) => {
       });
     }
 
-    return res.json({
-      success: true,
-      message: "Giriş başarılı.",
-    });
+    res.json({ success: true, message: "Giriş başarılı." });
   } catch (error) {
     console.error("Giriş hatası:", error.message);
-
     res.status(500).json({
       error: "Giriş sırasında bir hata oluştu.",
     });
@@ -386,312 +344,223 @@ const requireAdmin = (req, res, next) => {
 // ERİŞİM KODLARI OLUŞTUR
 // --------------------------------------------------
 
-app.post(
-  "/api/admin/codes/generate",
-  rateLimit,
-  requireAdmin,
-  async (_req, res) => {
-    try {
-      const generatedCodes = [];
-      const records = [];
+app.post("/api/admin/codes/generate", rateLimit, requireAdmin, async (_req, res) => {
+  try {
+    const generatedCodes = [];
+    const records = [];
 
-      for (let i = 0; i < 50; i++) {
-        const code = makeAccessCode();
+    for (let i = 0; i < 50; i++) {
+      const code = makeAccessCode();
+      generatedCodes.push(code);
 
-        generatedCodes.push(code);
-
-        records.push({
-          code_hash: sha256(code),
-          device_hash: null,
-          is_active: true,
-        });
-      }
-
-      await supabaseRequest("access_codes", {
-        method: "POST",
-        body: records,
-      });
-
-      res.json({
-        success: true,
-        count: generatedCodes.length,
-        codes: generatedCodes,
-        warning:
-          "Kodları şimdi güvenli bir yere kaydet. Daha sonra açık hâlleri tekrar gösterilemez.",
-      });
-    } catch (error) {
-      console.error("Kod oluşturma:", error.message);
-
-      res.status(500).json({
-        error: "Kodlar oluşturulamadı. Tekrar deneyebilirsin.",
+      records.push({
+        code_hash: sha256(code),
+        device_hash: null,
+        is_active: true,
       });
     }
+
+    await supabaseRequest("access_codes", {
+      method: "POST",
+      body: records,
+    });
+
+    res.json({
+      success: true,
+      count: generatedCodes.length,
+      codes: generatedCodes,
+      warning: "Kodları şimdi güvenli bir yere kaydet. Daha sonra açık hâlleri tekrar gösterilemez.",
+    });
+  } catch (error) {
+    console.error("Kod oluşturma:", error.message);
+    res.status(500).json({
+      error: "Kodlar oluşturulamadı. Tekrar deneyebilirsin.",
+    });
   }
-);
+});
 
 // --------------------------------------------------
 // KODLARI LİSTELE
 // --------------------------------------------------
 
-app.get(
-  "/api/admin/codes",
-  rateLimit,
-  requireAdmin,
-  async (_req, res) => {
-    try {
-      const query = new URLSearchParams({
-        select: "id,is_active,created_at,activated_at,device_hash",
-        order: "created_at.desc",
-      });
+app.get("/api/admin/codes", rateLimit, requireAdmin, async (_req, res) => {
+  try {
+    const query = new URLSearchParams({
+      select: "id,is_active,created_at,activated_at,device_hash",
+      order: "created_at.desc",
+    });
 
-      const rows = await supabaseRequest(
-        `access_codes?${query.toString()}`
-      );
+    const rows = await supabaseRequest(`access_codes?${query.toString()}`);
 
-      const codes = rows.map((row) => ({
+    res.json({
+      codes: rows.map((row) => ({
         id: row.id,
         is_active: row.is_active,
         created_at: row.created_at,
         activated_at: row.activated_at,
         is_bound: Boolean(row.device_hash),
-      }));
-
-      res.json({ codes });
-    } catch (error) {
-      console.error("Kod listeleme:", error.message);
-
-      res.status(500).json({
-        error: "Kodlar listelenemedi.",
-      });
-    }
+      })),
+    });
+  } catch (error) {
+    console.error("Kod listeleme:", error.message);
+    res.status(500).json({ error: "Kodlar listelenemedi." });
   }
-);
+});
 
 // --------------------------------------------------
 // KOD İPTAL ET
 // --------------------------------------------------
 
-app.post(
-  "/api/admin/codes/:id/revoke",
-  rateLimit,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const id = clean(req.params.id, 60);
+app.post("/api/admin/codes/:id/revoke", rateLimit, requireAdmin, async (req, res) => {
+  try {
+    const id = clean(req.params.id, 60);
 
-      if (!/^[0-9a-f-]{36}$/i.test(id)) {
-        return res.status(400).json({
-          error: "Geçersiz kod kimliği.",
-        });
-      }
-
-      const query = new URLSearchParams({
-        id: `eq.${id}`,
-      });
-
-      await supabaseRequest(
-        `access_codes?${query.toString()}`,
-        {
-          method: "PATCH",
-          body: { is_active: false },
-        }
-      );
-
-      res.json({
-        success: true,
-        message: "Kod iptal edildi.",
-      });
-    } catch (error) {
-      console.error("Kod iptali:", error.message);
-
-      res.status(500).json({
-        error: "Kod iptal edilemedi.",
-      });
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      return res.status(400).json({ error: "Geçersiz kod kimliği." });
     }
+
+    const query = new URLSearchParams({ id: `eq.${id}` });
+
+    await supabaseRequest(`access_codes?${query.toString()}`, {
+      method: "PATCH",
+      body: { is_active: false },
+    });
+
+    res.json({ success: true, message: "Kod iptal edildi." });
+  } catch (error) {
+    console.error("Kod iptali:", error.message);
+    res.status(500).json({ error: "Kod iptal edilemedi." });
   }
-);
+});
 
 // --------------------------------------------------
 // TARAYICI BAĞLANTISINI SIFIRLA
 // --------------------------------------------------
 
-app.post(
-  "/api/admin/codes/:id/reset",
-  rateLimit,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const id = clean(req.params.id, 60);
+app.post("/api/admin/codes/:id/reset", rateLimit, requireAdmin, async (req, res) => {
+  try {
+    const id = clean(req.params.id, 60);
 
-      if (!/^[0-9a-f-]{36}$/i.test(id)) {
-        return res.status(400).json({
-          error: "Geçersiz kod kimliği.",
-        });
-      }
-
-      const query = new URLSearchParams({
-        id: `eq.${id}`,
-      });
-
-      await supabaseRequest(
-        `access_codes?${query.toString()}`,
-        {
-          method: "PATCH",
-          body: {
-            device_hash: null,
-            activated_at: null,
-          },
-        }
-      );
-
-      res.json({
-        success: true,
-        message: "Tarayıcı bağlantısı sıfırlandı.",
-      });
-    } catch (error) {
-      console.error("Bağlantı sıfırlama:", error.message);
-
-      res.status(500).json({
-        error: "Bağlantı sıfırlanamadı.",
-      });
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      return res.status(400).json({ error: "Geçersiz kod kimliği." });
     }
+
+    const query = new URLSearchParams({ id: `eq.${id}` });
+
+    await supabaseRequest(`access_codes?${query.toString()}`, {
+      method: "PATCH",
+      body: {
+        device_hash: null,
+        activated_at: null,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: "Tarayıcı bağlantısı sıfırlandı.",
+    });
+  } catch (error) {
+    console.error("Bağlantı sıfırlama:", error.message);
+    res.status(500).json({ error: "Bağlantı sıfırlanamadı." });
   }
-);
+});
 
 // --------------------------------------------------
 // GERİ BİLDİRİM
 // --------------------------------------------------
 
-app.post(
-  "/api/feedback",
-  rateLimit,
-  requireAccess,
-  async (req, res) => {
-    try {
-      const allowedCategories = [
-        "Hata bildirimi",
-        "Öneri",
-        "Şikâyet",
-        "Diğer",
-      ];
+app.post("/api/feedback", rateLimit, requireAccess, async (req, res) => {
+  try {
+    const allowedCategories = [
+      "Hata bildirimi",
+      "Öneri",
+      "Şikâyet",
+      "Diğer",
+    ];
 
-      const category = clean(
-        req.body?.category || "Hata bildirimi",
-        40
-      );
+    const category = clean(req.body?.category || "Hata bildirimi", 40);
+    const message = clean(req.body?.message, 3000);
+    const contact = clean(req.body?.contact, 200);
 
-      const message = clean(req.body?.message, 3000);
-      const contact = clean(req.body?.contact, 200);
-
-      if (!allowedCategories.includes(category)) {
-        return res.status(400).json({
-          error: "Geçersiz geri bildirim kategorisi.",
-        });
-      }
-
-      if (message.length < 5) {
-        return res.status(400).json({
-          error: "Lütfen en az 5 karakterlik bir mesaj yaz.",
-        });
-      }
-
-      const rows = await supabaseRequest("feedback", {
-        method: "POST",
-        body: [{
-          category,
-          message,
-          contact: contact || null,
-          status: "Yeni",
-        }],
-      });
-
-      return res.status(201).json({
-        success: true,
-        message: "Geri bildirimin başarıyla gönderildi.",
-        id: rows?.[0]?.id || null,
-      });
-    } catch (error) {
-      console.error("Geri bildirim hatası:", error.message);
-
-      return res.status(500).json({
-        error: "Geri bildirim gönderilemedi. Daha sonra tekrar dene.",
+    if (!allowedCategories.includes(category)) {
+      return res.status(400).json({
+        error: "Geçersiz geri bildirim kategorisi.",
       });
     }
-  }
-);
 
-app.get(
-  "/api/admin/feedback",
-  rateLimit,
-  requireAdmin,
-  async (_req, res) => {
-    try {
-      const query = new URLSearchParams({
-        select: "id,category,message,contact,status,created_at",
-        order: "created_at.desc",
-      });
-
-      const feedback = await supabaseRequest(
-        `feedback?${query.toString()}`
-      );
-
-      return res.json({ feedback });
-    } catch (error) {
-      console.error("Geri bildirim listeleme:", error.message);
-
-      return res.status(500).json({
-        error: "Geri bildirimler yüklenemedi.",
+    if (message.length < 5) {
+      return res.status(400).json({
+        error: "Lütfen en az 5 karakterlik bir mesaj yaz.",
       });
     }
+
+    const rows = await supabaseRequest("feedback", {
+      method: "POST",
+      body: [{
+        category,
+        message,
+        contact: contact || null,
+        status: "Yeni",
+      }],
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Geri bildirimin başarıyla gönderildi.",
+      id: rows?.[0]?.id || null,
+    });
+  } catch (error) {
+    console.error("Geri bildirim hatası:", error.message);
+    res.status(500).json({
+      error: "Geri bildirim gönderilemedi. Daha sonra tekrar dene.",
+    });
   }
-);
+});
 
-app.patch(
-  "/api/admin/feedback/:id",
-  rateLimit,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const id = clean(req.params.id, 60);
-      const status = clean(req.body?.status, 30);
+app.get("/api/admin/feedback", rateLimit, requireAdmin, async (_req, res) => {
+  try {
+    const query = new URLSearchParams({
+      select: "id,category,message,contact,status,created_at",
+      order: "created_at.desc",
+    });
 
-      if (!/^[0-9a-f-]{36}$/i.test(id)) {
-        return res.status(400).json({
-          error: "Geçersiz geri bildirim kimliği.",
-        });
-      }
+    const feedback = await supabaseRequest(`feedback?${query.toString()}`);
+    res.json({ feedback });
+  } catch (error) {
+    console.error("Geri bildirim listeleme:", error.message);
+    res.status(500).json({ error: "Geri bildirimler yüklenemedi." });
+  }
+});
 
-      if (!["Yeni", "Okundu", "Çözüldü"].includes(status)) {
-        return res.status(400).json({
-          error: "Geçersiz geri bildirim durumu.",
-        });
-      }
+app.patch("/api/admin/feedback/:id", rateLimit, requireAdmin, async (req, res) => {
+  try {
+    const id = clean(req.params.id, 60);
+    const status = clean(req.body?.status, 30);
 
-      const query = new URLSearchParams({
-        id: `eq.${id}`,
-      });
-
-      await supabaseRequest(
-        `feedback?${query.toString()}`,
-        {
-          method: "PATCH",
-          body: { status },
-        }
-      );
-
-      return res.json({
-        success: true,
-        message: "Geri bildirim durumu güncellendi.",
-      });
-    } catch (error) {
-      console.error("Geri bildirim güncelleme:", error.message);
-
-      return res.status(500).json({
-        error: "Durum güncellenemedi.",
-      });
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      return res.status(400).json({ error: "Geçersiz geri bildirim kimliği." });
     }
+
+    if (!["Yeni", "Okundu", "Çözüldü"].includes(status)) {
+      return res.status(400).json({ error: "Geçersiz geri bildirim durumu." });
+    }
+
+    const query = new URLSearchParams({ id: `eq.${id}` });
+
+    await supabaseRequest(`feedback?${query.toString()}`, {
+      method: "PATCH",
+      body: { status },
+    });
+
+    res.json({
+      success: true,
+      message: "Geri bildirim durumu güncellendi.",
+    });
+  } catch (error) {
+    console.error("Geri bildirim güncelleme:", error.message);
+    res.status(500).json({ error: "Durum güncellenemedi." });
   }
-);
+});
 
 // --------------------------------------------------
 // METİN DÜZENLEME
@@ -716,13 +585,9 @@ const improveText = (kind, input) => {
       .join("\n");
   }
 
-  text =
-    text.charAt(0).toLocaleUpperCase("tr-TR") +
-    text.slice(1);
+  text = text.charAt(0).toLocaleUpperCase("tr-TR") + text.slice(1);
 
-  if (!/[.!?…]$/.test(text)) {
-    text += ".";
-  }
+  if (!/[.!?…]$/.test(text)) text += ".";
 
   return text;
 };
@@ -734,19 +599,11 @@ const improveText = (kind, input) => {
 const getAssistantReply = (message) => {
   const text = clean(message, 2000).toLocaleLowerCase("tr-TR");
 
-  if (
-    text.includes("merhaba") ||
-    text.includes("selam") ||
-    text.includes("hey")
-  ) {
+  if (["merhaba", "selam", "hey"].some((word) => text.includes(word))) {
     return "Merhaba! CV Studio ücretsiz asistanına hoş geldin. CV hazırlama, profil özeti, yetenekler, eğitim ve staj başvuruları konusunda yardımcı olabilirim. Hangi konuda destek istiyorsun?";
   }
 
-  if (
-    text.includes("profil") ||
-    text.includes("hakkımda") ||
-    text.includes("özet")
-  ) {
+  if (["profil", "hakkımda", "özet"].some((word) => text.includes(word))) {
     return "CV profil bölümünde kendini kısa ve anlaşılır şekilde tanıtmalısın. Eğitimini, öne çıkan becerilerini ve kariyer hedefini yazabilirsin. Örneğin: “Öğrenmeye açık, düzenli ve takım çalışmasına uyumlu bir öğrenciyim. Kendimi geliştirmek ve mesleki deneyim kazanmak istiyorum.” Bu örneği kendi gerçek özelliklerine göre düzenle.";
   }
 
@@ -758,10 +615,7 @@ const getAssistantReply = (message) => {
     return "Staj başvurusu için CV'nde okulunu, bölümünü, sınıfını, öğrendiğin konuları ve varsa projelerini belirt. İş deneyimin yoksa sorun değil; okul projeleri, kulüp çalışmaları ve gerçek becerilerin de CV'nde yer alabilir.";
   }
 
-  if (
-    text.includes("deneyim") ||
-    text.includes("iş tecrübesi")
-  ) {
+  if (text.includes("deneyim") || text.includes("iş tecrübesi")) {
     return "Henüz iş deneyimin yoksa bu bölümü boş bırakabilir veya kaldırabilirsin. Bunun yerine okul projelerini, gönüllü çalışmalarını, kulüp etkinliklerini ve katıldığın eğitimleri ekleyebilirsin. Gerçek olmayan iş deneyimi yazmanı önermem.";
   }
 
@@ -788,83 +642,58 @@ const getAssistantReply = (message) => {
   return "Bu konuda sana genel CV önerileri sunabilirim. Daha iyi yardımcı olabilmem için CV'nin hangi bölümüyle ilgili olduğunu biraz daha açık anlatabilirsin. Örneğin profil özeti, yetenekler, eğitim, projeler veya staj başvurusu.";
 };
 
-app.post(
-  "/api/ai/improve",
-  rateLimit,
-  requireAccess,
-  (req, res) => {
-    try {
-      const kind = clean(req.body?.kind, 40);
-      const text = clean(req.body?.text, 4000);
+app.post("/api/ai/improve", rateLimit, requireAccess, (req, res) => {
+  try {
+    const kind = clean(req.body?.kind, 40);
+    const text = clean(req.body?.text, 4000);
 
-      if (!text) {
-        return res.status(400).json({
-          error: "İyileştirilecek metin boş olamaz.",
-        });
-      }
-
-      res.json({
-        text: improveText(kind, text),
-      });
-    } catch (error) {
-      console.error("Metin düzenleme hatası:", error);
-
-      res.status(500).json({
-        error: "Metin düzenlenirken bir hata oluştu.",
+    if (!text) {
+      return res.status(400).json({
+        error: "İyileştirilecek metin boş olamaz.",
       });
     }
+
+    res.json({ text: improveText(kind, text) });
+  } catch (error) {
+    console.error("Metin düzenleme hatası:", error);
+    res.status(500).json({
+      error: "Metin düzenlenirken bir hata oluştu.",
+    });
   }
-);
+});
 
-app.post(
-  "/api/ai/chat",
-  rateLimit,
-  requireAccess,
-  (req, res) => {
-    try {
-      const incoming = req.body?.messages;
+app.post("/api/ai/chat", rateLimit, requireAccess, (req, res) => {
+  try {
+    const incoming = req.body?.messages;
 
-      if (!Array.isArray(incoming) || incoming.length === 0) {
-        return res.status(400).json({
-          error: "Mesaj gönderilmedi.",
-        });
-      }
+    if (!Array.isArray(incoming) || incoming.length === 0) {
+      return res.status(400).json({ error: "Mesaj gönderilmedi." });
+    }
 
-      const messages = incoming
-        .slice(-10)
-        .filter(
-          (item) =>
-            ["user", "assistant"].includes(item?.role) &&
-            typeof item?.content === "string" &&
-            item.content.trim()
-        );
-
-      if (
-        messages.length === 0 ||
-        messages[messages.length - 1].role !== "user"
-      ) {
-        return res.status(400).json({
-          error: "Geçerli bir kullanıcı mesajı gerekli.",
-        });
-      }
-
-      const lastMessage = clean(
-        messages[messages.length - 1].content,
-        2000
+    const messages = incoming
+      .slice(-10)
+      .filter(
+        (item) =>
+          ["user", "assistant"].includes(item?.role) &&
+          typeof item?.content === "string" &&
+          item.content.trim()
       );
 
-      res.json({
-        text: getAssistantReply(lastMessage),
-      });
-    } catch (error) {
-      console.error("CV asistanı hatası:", error);
-
-      res.status(500).json({
-        error: "Asistan yanıt verirken bir hata oluştu.",
+    if (!messages.length || messages[messages.length - 1].role !== "user") {
+      return res.status(400).json({
+        error: "Geçerli bir kullanıcı mesajı gerekli.",
       });
     }
+
+    const lastMessage = clean(messages[messages.length - 1].content, 2000);
+    res.json({ text: getAssistantReply(lastMessage) });
+  } catch (error) {
+    console.error("CV asistanı hatası:", error);
+    res.status(500).json({
+      error: "Asistan yanıt verirken bir hata oluştu.",
+    });
   }
-);
+});
 
 // --------------------------------------------------
 // PDF YAZI BOYUTLARI
@@ -894,13 +723,13 @@ const getFontSizes = (input = {}) => {
 };
 
 // --------------------------------------------------
-// PDF ŞABLON RENKLERİ
+// PDF RENKLERİ
 // --------------------------------------------------
 
 const pdfThemes = {
   modern: {
     primary: "#172D4B",
-    accent: "#4C8DCE",
+    accent: "#5799D5",
     text: "#202938",
     muted: "#667085",
     sidebar: "#172D4B",
@@ -946,7 +775,7 @@ const pdfThemes = {
 };
 
 // --------------------------------------------------
-// PDF FOTOĞRAF KONTROLÜ
+// FOTOĞRAF KONTROLÜ
 // --------------------------------------------------
 
 function getPhotoBuffer(photo) {
@@ -961,9 +790,7 @@ function getPhotoBuffer(photo) {
   );
 
   if (!match) {
-    throw new Error(
-      "Fotoğraf PNG veya JPG biçiminde olmalıdır."
-    );
+    throw new Error("Fotoğraf PNG veya JPG biçiminde olmalıdır.");
   }
 
   const buffer = Buffer.from(match[2], "base64");
@@ -995,782 +822,838 @@ function getPhotoBuffer(photo) {
 // PDF OLUŞTURMA
 // --------------------------------------------------
 
-app.post(
-  "/api/cv/pdf",
-  rateLimit,
-  requireAccess,
-  (req, res) => {
-    let doc;
+app.post("/api/cv/pdf", rateLimit, requireAccess, (req, res) => {
+  let doc;
 
-    try {
-      const cv = req.body || {};
-      const personal = cv.personal || {};
-      const student = cv.student || {};
-      const sizes = getFontSizes(cv.fontSizes);
+  try {
+    const cv = req.body || {};
+    const personal = cv.personal || {};
+    const student = cv.student || {};
+    const sizes = getFontSizes(cv.fontSizes);
 
-      const allowedTemplates = [
-        "modern",
-        "minimal",
-        "classic",
-        "creative",
-        "corporate",
-      ];
+    const allowedTemplates = [
+      "modern",
+      "minimal",
+      "classic",
+      "creative",
+      "corporate",
+    ];
 
-      const template = allowedTemplates.includes(cv.template)
-        ? cv.template
-        : "modern";
+    const template = allowedTemplates.includes(cv.template)
+      ? cv.template
+      : "modern";
 
-      const theme = pdfThemes[template];
-      const fullName = clean(personal.fullName, 120) || "CV";
-      const photoBuffer = getPhotoBuffer(cv.photo);
+    const theme = pdfThemes[template];
+    const fullName = clean(personal.fullName, 120) || "CV";
+    const photoBuffer = getPhotoBuffer(cv.photo);
 
-      const safeFileName =
-        fullName
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "") || "resume";
+    const W = 595.28;
+    const H = 841.89;
+    const M = 46;
+    const TOP = 48;
+    const BOTTOM = H - 48;
+    const usableWidth = W - M * 2;
 
-      const pageWidth = 595.28;
-      const pageHeight = 841.89;
-      const margin = 48;
-      const topY = 48;
-      const bottomY = pageHeight - 48;
-      const usableWidth = pageWidth - margin * 2;
+    const contactItems = [
+      personal.email,
+      personal.phone,
+      personal.city,
+      personal.linkedin,
+      personal.website,
+    ].map((item) => clean(item, 180)).filter(Boolean);
 
-      const twoColumn = [
-        "modern",
-        "creative",
-        "corporate",
-      ].includes(template);
+    const skills = Array.isArray(cv.skills)
+      ? cv.skills.map((item) => clean(item, 100)).filter(Boolean)
+      : [];
 
-      const sidebarWidth = template === "modern" ? 165 : 155;
-      const sidebarX = margin;
-      const sidebarInnerX = sidebarX + 12;
-      const sidebarInnerWidth = sidebarWidth - 24;
+    const languages = Array.isArray(cv.languages)
+      ? cv.languages.filter((item) => clean(item?.name))
+      : [];
 
-      // Ana sütun bütün sayfalarda aynı yerde kalır.
-      const mainX = twoColumn
-        ? margin + sidebarWidth + 24
-        : margin;
+    const experience = Array.isArray(cv.experience)
+      ? cv.experience.filter((item) => item.role || item.company || item.description)
+      : [];
 
-      const mainWidth = twoColumn
-        ? pageWidth - margin - mainX
-        : usableWidth;
+    const education = Array.isArray(cv.education)
+      ? cv.education.filter((item) => item.school || item.degree)
+      : [];
 
-      const isClassic = template === "classic";
+    const projects = Array.isArray(cv.projects)
+      ? cv.projects.filter((item) => item.name || item.description)
+      : [];
 
-      const contactItems = [
-        personal.email,
-        personal.phone,
-        personal.city,
-        personal.linkedin,
-        personal.website,
-      ]
-        .map((item) => clean(item, 180))
-        .filter(Boolean);
+    const activities = Array.isArray(cv.activities)
+      ? cv.activities.filter((item) => item.name || item.description)
+      : [];
 
-      const skills = Array.isArray(cv.skills)
-        ? cv.skills.map((item) => clean(item, 100)).filter(Boolean)
-        : [];
+    const certificates = Array.isArray(cv.certificates)
+      ? cv.certificates.filter((item) => item.name)
+      : [];
 
-      const languages = Array.isArray(cv.languages)
-        ? cv.languages.filter((item) => clean(item?.name))
-        : [];
+    doc = new PDFDocument({
+      size: "A4",
+      margins: { top: 42, bottom: 42, left: M, right: M },
+      bufferPages: true,
+      info: {
+        Title: `${fullName} - CV`,
+        Author: fullName,
+        Subject: "Özgeçmiş",
+      },
+    });
 
-      const experience = Array.isArray(cv.experience)
-        ? cv.experience.filter((item) =>
-            item.role || item.company || item.description
-          )
-        : [];
+    doc.registerFont("CV-Regular", path.join(__dirname, "fonts", "DejaVuSans.ttf"));
+    doc.registerFont("CV-Bold", path.join(__dirname, "fonts", "DejaVuSans-Bold.ttf"));
 
-      const education = Array.isArray(cv.education)
-        ? cv.education.filter((item) =>
-            item.school || item.degree
-          )
-        : [];
+    doc.pipe(res);
 
-      const projects = Array.isArray(cv.projects)
-        ? cv.projects.filter((item) =>
-            item.name || item.description
-          )
-        : [];
+    const font = (bold = false) => bold ? "CV-Bold" : "CV-Regular";
 
-      const activities = Array.isArray(cv.activities)
-        ? cv.activities.filter((item) =>
-            item.name || item.description
-          )
-        : [];
+    let mainX = M;
+    let mainWidth = usableWidth;
+    let mainY = TOP;
+    let sidebarY = TOP;
+    let pageNumber = 0;
 
-      const certificates = Array.isArray(cv.certificates)
-        ? cv.certificates.filter((item) => item.name)
-        : [];
+    const isModern = template === "modern";
+    const isMinimal = template === "minimal";
+    const isClassic = template === "classic";
+    const isCreative = template === "creative";
+    const isCorporate = template === "corporate";
 
-      doc = new PDFDocument({
-        size: "A4",
-        margins: {
-          top: 42,
-          bottom: 42,
-          left: 48,
-          right: 48,
-        },
-        bufferPages: true,
-        info: {
-          Title: `${fullName} - CV`,
-          Author: fullName,
-          Subject: "Özgeçmiş",
-        },
-      });
+    // Her sayfanın arka planı.
+    const drawPageBackground = () => {
+      if (isModern) {
+        doc.save();
+        doc.rect(0, 0, 190, H).fill(theme.sidebar);
+        doc.restore();
+      }
 
-      doc.registerFont(
-        "CV-Regular",
-        path.join(__dirname, "fonts", "DejaVuSans.ttf")
-      );
+      if (isCorporate) {
+        doc.save();
+        doc.rect(0, 0, W, 145).fill(theme.primary);
+        doc.rect(0, 145, 190, H - 145).fill(theme.light);
+        doc.restore();
+      }
 
-      doc.registerFont(
-        "CV-Bold",
-        path.join(__dirname, "fonts", "DejaVuSans-Bold.ttf")
-      );
+      if (isCreative) {
+        doc.save();
+        doc.rect(0, 0, W, 145).fill(theme.primary);
+        doc.rect(0, 145, 12, H - 145).fill(theme.accent);
+        doc.restore();
+      }
 
-      doc.pipe(res);
+      if (isClassic) {
+        doc.save();
+        doc.rect(M, 36, usableWidth, 2).fill(theme.accent);
+        doc.restore();
+      }
+    };
 
-      const font = (bold = false) =>
-        bold ? "CV-Bold" : "CV-Regular";
-
-      let mainY = topY;
-      let sidebarY = topY;
-      let currentPage = 0;
-
-      // Her yeni sayfada aynı arka plan ve sütun düzeni.
-      const drawPageBackground = () => {
-        if (twoColumn) {
-          doc
-            .save()
-            .rect(0, 0, sidebarWidth + margin + 12, pageHeight)
-            .fill(theme.sidebar)
-            .restore();
-        }
-      };
-
-      doc.on("pageAdded", () => {
-        currentPage++;
-        drawPageBackground();
-        mainY = topY;
-      });
-
+    doc.on("pageAdded", () => {
+      pageNumber++;
       drawPageBackground();
+      mainY = isCreative ? 175 : isCorporate ? 165 : TOP;
+    });
 
-      const addText = (
-        value,
+    drawPageBackground();
+
+    // Metin ekleme ve sayfa taşmasını kontrol etme.
+    const addText = (value, x, y, width, size = sizes.body, options = {}) => {
+      const text = clean(value);
+      if (!text) return y;
+
+      const selectedFont = font(Boolean(options.bold));
+
+      doc.font(selectedFont).fontSize(size).fillColor(options.color || theme.text);
+
+      const height = doc.heightOfString(text, {
+        width,
+        lineGap: options.lineGap ?? 3,
+      });
+
+      if (y + height > BOTTOM && !options.noPageBreak) {
+        doc.addPage();
+        y = isCreative ? 175 : isCorporate ? 165 : TOP;
+        doc.font(selectedFont).fontSize(size).fillColor(options.color || theme.text);
+      }
+
+      doc.text(text, x, y, {
+        width,
+        lineGap: options.lineGap ?? 3,
+        align: options.align || "left",
+      });
+
+      return y + height + (options.gap ?? 7);
+    };
+
+    const section = (title, x, y, width, options = {}) => {
+      const color = options.color || theme.primary;
+      const lineColor = options.lineColor || theme.accent;
+
+      y = addText(
+        clean(title).toLocaleUpperCase("tr-TR"),
         x,
         y,
         width,
-        size = sizes.body,
-        options = {}
-      ) => {
-        const text = clean(value);
-
-        if (!text) return y;
-
-        const selectedFont = font(Boolean(options.bold));
-
-        doc
-          .font(selectedFont)
-          .fontSize(size)
-          .fillColor(options.color || theme.text);
-
-        const height = doc.heightOfString(text, {
-          width,
-          lineGap: 3,
-        });
-
-        if (
-          !options.noPageBreak &&
-          y + height > bottomY
-        ) {
-          doc.addPage();
-          y = topY;
-
-          doc
-            .font(selectedFont)
-            .fontSize(size)
-            .fillColor(options.color || theme.text);
+        sizes.section,
+        {
+          bold: true,
+          color,
+          gap: 6,
+          align: options.align || "left",
         }
+      );
 
-        doc.text(text, x, y, {
-          width,
-          lineGap: 3,
-          continued: false,
+      doc.save();
+      doc.moveTo(x, y).lineTo(x + width, y)
+        .lineWidth(options.lineWidth || 0.8)
+        .strokeColor(lineColor)
+        .stroke();
+      doc.restore();
+
+      return y + 12;
+    };
+
+    const entry = (title, subtitle, description, x, y, width) => {
+      if (clean(title)) {
+        y = addText(title, x, y, width, sizes.item, {
+          bold: true,
+          color: theme.text,
+          gap: 3,
+        });
+      }
+
+      if (clean(subtitle)) {
+        y = addText(subtitle, x, y, width, sizes.contact, {
+          color: theme.muted,
+          gap: 4,
+        });
+      }
+
+      if (clean(description)) {
+        y = addText(description, x, y, width, sizes.body, {
+          color: theme.text,
+          gap: 10,
+        });
+      }
+
+      return y;
+    };
+
+    const drawPhoto = (x, y, width, height) => {
+      if (!photoBuffer) return y;
+
+      try {
+        doc.save();
+        doc.image(photoBuffer, x, y, {
+          fit: [width, height],
+          align: "center",
+          valign: "center",
+        });
+        doc.restore();
+      } catch (error) {
+        console.error("PDF fotoğraf hatası:", error.message);
+      }
+
+      return y + height + 14;
+    };
+
+    // --------------------------------------------------
+    // ŞABLON 1: MODERN
+    // Koyu sol panel, fotoğraf, iletişim ve yetenekler.
+    // --------------------------------------------------
+
+    if (isModern) {
+      mainX = 215;
+      mainWidth = W - mainX - M;
+
+      sidebarY = drawPhoto(40, 45, 110, 110);
+
+      sidebarY = addText(
+        fullName,
+        28,
+        sidebarY,
+        140,
+        sizes.name,
+        {
+          bold: true,
+          color: "#FFFFFF",
+          gap: 7,
+          noPageBreak: true,
+        }
+      );
+
+      sidebarY = addText(
+        personal.headline,
+        28,
+        sidebarY,
+        140,
+        sizes.contact,
+        {
+          color: "#DCE8F5",
+          gap: 18,
+          noPageBreak: true,
+        }
+      );
+
+      if (contactItems.length) {
+        sidebarY = section("İletişim", 28, sidebarY, 140, {
+          color: "#FFFFFF",
+          lineColor: "#5799D5",
         });
 
-        return y + height + (options.gap ?? 7);
-      };
+        for (const item of contactItems) {
+          sidebarY = addText(item, 28, sidebarY, 140, sizes.contact, {
+            color: "#FFFFFF",
+            gap: 9,
+            noPageBreak: true,
+          });
+        }
+      }
 
-      const drawSection = (
-        title,
-        x,
-        y,
-        width,
-        sidebar = false
-      ) => {
-        y = addText(
-          clean(title).toLocaleUpperCase("tr-TR"),
-          x,
-          y,
-          width,
-          sizes.section,
-          {
-            bold: true,
-            color: sidebar
-              ? theme.sidebarText
-              : theme.primary,
+      const studentDetails = [
+        student.school,
+        student.department,
+        student.grade,
+        student.expectedGraduation
+          ? `Mezuniyet: ${student.expectedGraduation}`
+          : "",
+      ].map((item) => clean(item)).filter(Boolean);
+
+      if (studentDetails.length) {
+        sidebarY = section("Eğitim Bilgisi", 28, sidebarY + 12, 140, {
+          color: "#FFFFFF",
+          lineColor: "#5799D5",
+        });
+
+        sidebarY = addText(studentDetails.join("\n"), 28, sidebarY, 140, sizes.contact, {
+          color: "#FFFFFF",
+          gap: 8,
+          noPageBreak: true,
+        });
+      }
+
+      if (skills.length) {
+        sidebarY = section("Yetenekler", 28, sidebarY + 12, 140, {
+          color: "#FFFFFF",
+          lineColor: "#5799D5",
+        });
+
+        for (const skill of skills) {
+          sidebarY = addText(`• ${skill}`, 28, sidebarY, 140, sizes.contact, {
+            color: "#FFFFFF",
             gap: 6,
-          }
-        );
-
-        doc
-          .moveTo(x, y)
-          .lineTo(x + width, y)
-          .lineWidth(0.8)
-          .strokeColor(
-            sidebar ? theme.sidebarText : theme.accent
-          )
-          .stroke();
-
-        return y + 12;
-      };
-
-      const drawEntry = (
-        title,
-        subtitle,
-        description,
-        x,
-        y,
-        width
-      ) => {
-        if (clean(title)) {
-          y = addText(
-            title,
-            x,
-            y,
-            width,
-            sizes.item,
-            {
-              bold: true,
-              color: theme.text,
-              gap: 3,
-            }
-          );
-        }
-
-        if (clean(subtitle)) {
-          y = addText(
-            subtitle,
-            x,
-            y,
-            width,
-            sizes.contact,
-            {
-              color: theme.muted,
-              gap: 4,
-            }
-          );
-        }
-
-        if (clean(description)) {
-          y = addText(
-            description,
-            x,
-            y,
-            width,
-            sizes.body,
-            {
-              color: theme.text,
-              gap: 10,
-            }
-          );
-        }
-
-        return y;
-      };
-
-      // --------------------------------------------------
-      // İLK SAYFA ÜST ALANI
-      // --------------------------------------------------
-
-      if (twoColumn) {
-        let photoY = topY;
-
-        if (photoBuffer) {
-          try {
-            doc.image(photoBuffer, sidebarInnerX, photoY, {
-              fit: [sidebarInnerWidth, 112],
-              align: "center",
-              valign: "center",
-            });
-
-            photoY += 124;
-          } catch (imageError) {
-            console.error("PDF fotoğraf hatası:", imageError.message);
-          }
-        }
-
-        sidebarY = addText(
-          fullName,
-          sidebarInnerX,
-          photoY,
-          sidebarInnerWidth,
-          sizes.name,
-          {
-            bold: true,
-            color: theme.sidebarText,
-            gap: 8,
             noPageBreak: true,
-          }
-        );
-
-        sidebarY = addText(
-          personal.headline,
-          sidebarInnerX,
-          sidebarY,
-          sidebarInnerWidth,
-          sizes.contact,
-          {
-            color: theme.sidebarText,
-            gap: 18,
-            noPageBreak: true,
-          }
-        );
-
-        if (contactItems.length) {
-          sidebarY = drawSection(
-            "İletişim",
-            sidebarInnerX,
-            sidebarY,
-            sidebarInnerWidth,
-            true
-          );
-
-          contactItems.forEach((item) => {
-            sidebarY = addText(
-              item,
-              sidebarInnerX,
-              sidebarY,
-              sidebarInnerWidth,
-              sizes.contact,
-              {
-                color: theme.sidebarText,
-                gap: 9,
-                noPageBreak: true,
-              }
-            );
           });
         }
+      }
 
-        if (student.school || student.department || student.grade) {
-          sidebarY = drawSection(
-            "Eğitim Bilgisi",
-            sidebarInnerX,
-            sidebarY + 8,
-            sidebarInnerWidth,
-            true
-          );
+      if (languages.length) {
+        sidebarY = section("Diller", 28, sidebarY + 12, 140, {
+          color: "#FFFFFF",
+          lineColor: "#5799D5",
+        });
 
-          const studentDetails = [
-            student.school,
-            student.department,
-            student.grade,
-            student.expectedGraduation
-              ? `Mezuniyet: ${student.expectedGraduation}`
-              : "",
-          ]
-            .map((item) => clean(item))
-            .filter(Boolean)
-            .join("\n");
-
+        for (const item of languages) {
           sidebarY = addText(
-            studentDetails,
-            sidebarInnerX,
+            `${clean(item.name)}${item.level ? ` (${clean(item.level)})` : ""}`,
+            28,
             sidebarY,
-            sidebarInnerWidth,
+            140,
             sizes.contact,
-            {
-              color: theme.sidebarText,
-              gap: 8,
-              noPageBreak: true,
-            }
-          );
-        }
-
-        if (skills.length) {
-          sidebarY = drawSection(
-            "Yetenekler",
-            sidebarInnerX,
-            sidebarY + 8,
-            sidebarInnerWidth,
-            true
-          );
-
-          skills.forEach((skill) => {
-            sidebarY = addText(
-              `• ${skill}`,
-              sidebarInnerX,
-              sidebarY,
-              sidebarInnerWidth,
-              sizes.contact,
-              {
-                color: theme.sidebarText,
-                gap: 6,
-                noPageBreak: true,
-              }
-            );
-          });
-        }
-
-        if (languages.length) {
-          sidebarY = drawSection(
-            "Diller",
-            sidebarInnerX,
-            sidebarY + 8,
-            sidebarInnerWidth,
-            true
-          );
-
-          languages.forEach((item) => {
-            sidebarY = addText(
-              `${clean(item.name)}${item.level ? ` (${clean(item.level)})` : ""}`,
-              sidebarInnerX,
-              sidebarY,
-              sidebarInnerWidth,
-              sizes.contact,
-              {
-                color: theme.sidebarText,
-                gap: 6,
-                noPageBreak: true,
-              }
-            );
-          });
-        }
-
-        if (template === "creative") {
-          doc
-            .rect(mainX - 8, 42, mainWidth + 8, 5)
-            .fill(theme.accent);
-        }
-      } else {
-        if (photoBuffer && template === "minimal") {
-          try {
-            doc.image(photoBuffer, pageWidth - margin - 90, 45, {
-              fit: [90, 90],
-            });
-          } catch (imageError) {
-            console.error("PDF fotoğraf hatası:", imageError.message);
-          }
-        }
-
-        if (isClassic) {
-          doc
-            .moveTo(margin, 42)
-            .lineTo(pageWidth - margin, 42)
-            .lineWidth(2)
-            .strokeColor(theme.accent)
-            .stroke();
-        }
-
-        mainY = addText(
-          fullName,
-          margin,
-          isClassic ? 58 : 45,
-          usableWidth - (photoBuffer && template === "minimal" ? 105 : 0),
-          sizes.name,
-          {
-            bold: true,
-            color: theme.primary,
-            gap: 5,
-          }
-        );
-
-        mainY = addText(
-          personal.headline,
-          margin,
-          mainY,
-          usableWidth,
-          sizes.headline,
-          {
-            color: theme.muted,
-            gap: 8,
-          }
-        );
-
-        mainY = addText(
-          contactItems.join("  |  "),
-          margin,
-          mainY,
-          usableWidth,
-          sizes.contact,
-          {
-            color: theme.muted,
-            gap: 18,
-          }
-        );
-
-        if (isClassic) {
-          doc
-            .moveTo(margin, mainY)
-            .lineTo(pageWidth - margin, mainY)
-            .lineWidth(0.8)
-            .strokeColor(theme.accent)
-            .stroke();
-
-          mainY += 14;
-        }
-      }
-
-      // --------------------------------------------------
-      // ANA SÜTUN BÖLÜMLERİ
-      // --------------------------------------------------
-
-      const drawMainSection = (title, callback) => {
-        mainY = drawSection(
-          title,
-          mainX,
-          mainY,
-          mainWidth
-        );
-
-        mainY = callback(mainY);
-        mainY += 4;
-      };
-
-      if (cv.mode === "student") {
-        const studentInfo = [
-          student.school,
-          student.grade,
-          student.department,
-          student.expectedGraduation
-            ? `Beklenen mezuniyet: ${clean(student.expectedGraduation)}`
-            : "",
-        ]
-          .map((item) => clean(item))
-          .filter(Boolean);
-
-        if (!twoColumn && studentInfo.length) {
-          drawMainSection("Öğrenci Profili", (y) =>
-            addText(
-              studentInfo.join(" | "),
-              mainX,
-              y,
-              mainWidth,
-              sizes.body
-            )
-          );
-        }
-
-        if (clean(student.objective)) {
-          drawMainSection("Kariyer Hedefi", (y) =>
-            addText(
-              student.objective,
-              mainX,
-              y,
-              mainWidth,
-              sizes.body
-            )
+            { color: "#FFFFFF", gap: 6, noPageBreak: true }
           );
         }
       }
 
-      if (clean(personal.summary)) {
-        drawMainSection(
-          template === "classic" ? "Hakkımda" : "Profil",
-          (y) =>
-            addText(
-              personal.summary,
-              mainX,
-              y,
-              mainWidth,
-              sizes.body
-            )
-        );
+      mainY = TOP + 4;
+    }
+
+    // --------------------------------------------------
+    // ŞABLON 2: MINIMAL
+    // Beyaz, sade, ferah tek sütun.
+    // --------------------------------------------------
+
+    if (isMinimal) {
+      mainX = M;
+      mainWidth = usableWidth;
+
+      if (photoBuffer) {
+        drawPhoto(W - M - 86, 45, 86, 86);
       }
 
-      if (experience.length) {
-        drawMainSection("İş Deneyimi", (y) => {
-          experience.forEach((item) => {
-            y = drawEntry(
-              [
-                clean(item.role),
-                clean(item.company),
-              ].filter(Boolean).join(" — "),
-              [
-                clean(item.location),
-                dateRange(item.start, item.end),
-              ].filter(Boolean).join(" | "),
-              item.description,
-              mainX,
-              y,
-              mainWidth
-            );
-          });
+      mainY = addText(
+        fullName,
+        M,
+        55,
+        photoBuffer ? usableWidth - 105 : usableWidth,
+        sizes.name + 2,
+        {
+          bold: true,
+          color: "#202938",
+          gap: 5,
+        }
+      );
 
-          return y;
+      mainY = addText(
+        personal.headline,
+        M,
+        mainY,
+        usableWidth,
+        sizes.headline,
+        {
+          color: theme.muted,
+          gap: 10,
+        }
+      );
+
+      mainY = addText(
+        contactItems.join("   ·   "),
+        M,
+        mainY,
+        usableWidth,
+        sizes.contact,
+        {
+          color: theme.muted,
+          gap: 22,
+        }
+      );
+
+      doc.save();
+      doc.moveTo(M, mainY).lineTo(W - M, mainY)
+        .lineWidth(0.6).strokeColor("#D9DEE7").stroke();
+      doc.restore();
+
+      mainY += 20;
+    }
+
+    // --------------------------------------------------
+    // ŞABLON 3: CLASSIC
+    // Ortalanmış başlık, geleneksel bölüm çizgileri.
+    // --------------------------------------------------
+
+    if (isClassic) {
+      mainX = M;
+      mainWidth = usableWidth;
+
+      mainY = addText(
+        fullName,
+        M,
+        65,
+        usableWidth,
+        sizes.name + 2,
+        {
+          bold: true,
+          color: theme.primary,
+          align: "center",
+          gap: 7,
+        }
+      );
+
+      mainY = addText(
+        personal.headline,
+        M,
+        mainY,
+        usableWidth,
+        sizes.headline,
+        {
+          color: theme.muted,
+          align: "center",
+          gap: 9,
+        }
+      );
+
+      mainY = addText(
+        contactItems.join("   |   "),
+        M,
+        mainY,
+        usableWidth,
+        sizes.contact,
+        {
+          color: theme.muted,
+          align: "center",
+          gap: 15,
+        }
+      );
+
+      if (photoBuffer) {
+        mainY = drawPhoto((W - 76) / 2, mainY, 76, 76);
+      }
+
+      doc.save();
+      doc.moveTo(M, mainY).lineTo(W - M, mainY)
+        .lineWidth(1.5).strokeColor(theme.accent).stroke();
+      doc.restore();
+
+      mainY += 18;
+    }
+
+    // --------------------------------------------------
+    // ŞABLON 4: CREATIVE
+    // Renkli başlık, fotoğraf ve özgün düzen.
+    // --------------------------------------------------
+
+    if (isCreative) {
+      mainX = 48;
+      mainWidth = W - 96;
+
+      if (photoBuffer) {
+        drawPhoto(W - 145, 28, 88, 88);
+      }
+
+      mainY = addText(
+        fullName,
+        45,
+        35,
+        photoBuffer ? 340 : 500,
+        sizes.name + 2,
+        {
+          bold: true,
+          color: "#FFFFFF",
+          gap: 6,
+        }
+      );
+
+      mainY = addText(
+        personal.headline,
+        45,
+        mainY,
+        photoBuffer ? 340 : 500,
+        sizes.headline,
+        {
+          color: "#F0E8FF",
+          gap: 8,
+        }
+      );
+
+      mainY = addText(
+        contactItems.join("   •   "),
+        45,
+        mainY,
+        500,
+        sizes.contact,
+        {
+          color: "#FFFFFF",
+          gap: 8,
+        }
+      );
+
+      mainY = 175;
+    }
+
+    // --------------------------------------------------
+    // ŞABLON 5: CORPORATE
+    // Üst başlık, sol bilgi paneli ve sağ içerik.
+    // --------------------------------------------------
+
+    if (isCorporate) {
+      mainX = 220;
+      mainWidth = W - mainX - M;
+
+      if (photoBuffer) {
+        drawPhoto(38, 25, 78, 78);
+      }
+
+      const headerX = photoBuffer ? 135 : 42;
+      const headerWidth = photoBuffer ? 420 : 510;
+
+      addText(
+        fullName,
+        headerX,
+        38,
+        headerWidth,
+        sizes.name,
+        {
+          bold: true,
+          color: "#FFFFFF",
+          gap: 5,
+        }
+      );
+
+      addText(
+        personal.headline,
+        headerX,
+        76,
+        headerWidth,
+        sizes.headline,
+        {
+          color: "#DCE8F0",
+          gap: 5,
+        }
+      );
+
+      addText(
+        contactItems.join("   |   "),
+        42,
+        116,
+        510,
+        sizes.contact,
+        {
+          color: "#FFFFFF",
+          gap: 5,
+        }
+      );
+
+      let leftY = 170;
+
+      leftY = section("İletişim", 28, leftY, 145, {
+        color: theme.primary,
+        lineColor: theme.accent,
+      });
+
+      for (const item of contactItems) {
+        leftY = addText(item, 28, leftY, 145, sizes.contact, {
+          color: theme.text,
+          gap: 8,
         });
       }
 
-      if (education.length) {
-        drawMainSection("Eğitim", (y) => {
-          education.forEach((item) => {
-            y = drawEntry(
-              [
-                clean(item.degree),
-                clean(item.school),
-              ].filter(Boolean).join(" — "),
-              [
-                clean(item.location),
-                dateRange(item.start, item.end),
-              ].filter(Boolean).join(" | "),
-              "",
-              mainX,
-              y,
-              mainWidth
-            );
-          });
+      const studentDetails = [
+        student.school,
+        student.department,
+        student.grade,
+        student.expectedGraduation
+          ? `Mezuniyet: ${student.expectedGraduation}`
+          : "",
+      ].map((item) => clean(item)).filter(Boolean);
 
-          return y;
+      if (studentDetails.length) {
+        leftY = section("Eğitim Bilgisi", 28, leftY + 10, 145, {
+          color: theme.primary,
+          lineColor: theme.accent,
+        });
+
+        leftY = addText(studentDetails.join("\n"), 28, leftY, 145, sizes.contact, {
+          color: theme.text,
+          gap: 7,
         });
       }
 
-      if (projects.length) {
-        drawMainSection("Projeler", (y) => {
-          projects.forEach((item) => {
-            y = drawEntry(
-              item.name,
-              [
-                clean(item.role),
-                clean(item.date),
-              ].filter(Boolean).join(" | "),
-              item.description,
-              mainX,
-              y,
-              mainWidth
-            );
-          });
-
-          return y;
+      if (skills.length) {
+        leftY = section("Yetkinlikler", 28, leftY + 10, 145, {
+          color: theme.primary,
+          lineColor: theme.accent,
         });
-      }
 
-      if (activities.length) {
-        drawMainSection("Kulüp ve Etkinlikler", (y) => {
-          activities.forEach((item) => {
-            y = drawEntry(
-              item.name,
-              [
-                clean(item.role),
-                clean(item.date),
-              ].filter(Boolean).join(" | "),
-              item.description,
-              mainX,
-              y,
-              mainWidth
-            );
+        for (const skill of skills) {
+          leftY = addText(`• ${skill}`, 28, leftY, 145, sizes.contact, {
+            color: theme.text,
+            gap: 6,
           });
+        }
+      }
 
-          return y;
+      if (languages.length) {
+        leftY = section("Diller", 28, leftY + 10, 145, {
+          color: theme.primary,
+          lineColor: theme.accent,
         });
-      }
 
-      if (certificates.length) {
-        drawMainSection("Sertifikalar", (y) => {
-          certificates.forEach((item) => {
-            y = drawEntry(
-              item.name,
-              [
-                clean(item.issuer),
-                clean(item.date),
-              ].filter(Boolean).join(" | "),
-              "",
-              mainX,
-              y,
-              mainWidth
-            );
-          });
-
-          return y;
-        });
-      }
-
-      if (!twoColumn && skills.length) {
-        drawMainSection("Yetenekler", (y) =>
-          addText(
-            skills.join("  •  "),
-            mainX,
-            y,
-            mainWidth,
-            sizes.body
-          )
-        );
-      }
-
-      if (!twoColumn && languages.length) {
-        drawMainSection("Diller", (y) =>
-          addText(
-            languages
-              .map(
-                (item) =>
-                  `${clean(item.name)}${item.level ? ` (${clean(item.level)})` : ""}`
-              )
-              .join("  •  "),
-            mainX,
-            y,
-            mainWidth,
-            sizes.body
-          )
-        );
-      }
-
-      // --------------------------------------------------
-      // SAYFA NUMARALARI
-      // --------------------------------------------------
-
-      const pages = doc.bufferedPageRange();
-
-      for (
-        let pageIndex = pages.start;
-        pageIndex < pages.start + pages.count;
-        pageIndex++
-      ) {
-        doc.switchToPage(pageIndex);
-
-        doc
-          .font("CV-Regular")
-          .fontSize(8)
-          .fillColor(theme.muted)
-          .text(
-            `${pageIndex + 1} / ${pages.count}`,
-            margin,
-            pageHeight - 30,
-            {
-              width: usableWidth,
-              align: "right",
-            }
+        for (const item of languages) {
+          leftY = addText(
+            `${clean(item.name)}${item.level ? ` (${clean(item.level)})` : ""}`,
+            28,
+            leftY,
+            145,
+            sizes.contact,
+            { color: theme.text, gap: 6 }
           );
+        }
       }
 
-      doc.end();
-    } catch (error) {
-      console.error("PDF oluşturma hatası:", error);
+      mainY = 165;
+    }
 
-      if (!res.headersSent) {
-        res.status(500).json({
-          error: error.message || "PDF oluşturulurken bir hata oluştu.",
-        });
-      } else if (doc) {
-        doc.destroy(error);
-      } else {
-        res.end();
+    // --------------------------------------------------
+    // ANA SÜTUN BÖLÜMLERİ
+    // --------------------------------------------------
+
+    const drawMainSection = (title, callback) => {
+      mainY = section(title, mainX, mainY, mainWidth);
+      mainY = callback(mainY);
+      mainY += 5;
+    };
+
+    if (cv.mode === "student") {
+      const studentInfo = [
+        student.school,
+        student.grade,
+        student.department,
+        student.expectedGraduation
+          ? `Beklenen mezuniyet: ${clean(student.expectedGraduation)}`
+          : "",
+      ].map((item) => clean(item)).filter(Boolean);
+
+      if (!twoColumn && !isCorporate && studentInfo.length) {
+        drawMainSection("Öğrenci Profili", (y) =>
+          addText(studentInfo.join(" | "), mainX, y, mainWidth, sizes.body)
+        );
+      }
+
+      if (clean(student.objective)) {
+        drawMainSection("Kariyer Hedefi", (y) =>
+          addText(student.objective, mainX, y, mainWidth, sizes.body)
+        );
       }
     }
+
+    if (clean(personal.summary)) {
+      drawMainSection(isClassic ? "Hakkımda" : "Profil", (y) =>
+        addText(personal.summary, mainX, y, mainWidth, sizes.body)
+      );
+    }
+
+    if (experience.length) {
+      drawMainSection("İş Deneyimi", (y) => {
+        experience.forEach((item) => {
+          y = entry(
+            [clean(item.role), clean(item.company)].filter(Boolean).join(" — "),
+            [clean(item.location), dateRange(item.start, item.end)]
+              .filter(Boolean).join(" | "),
+            item.description,
+            mainX,
+            y,
+            mainWidth
+          );
+        });
+
+        return y;
+      });
+    }
+
+    if (education.length) {
+      drawMainSection("Eğitim", (y) => {
+        education.forEach((item) => {
+          y = entry(
+            [clean(item.degree), clean(item.school)].filter(Boolean).join(" — "),
+            [clean(item.location), dateRange(item.start, item.end)]
+              .filter(Boolean).join(" | "),
+            "",
+            mainX,
+            y,
+            mainWidth
+          );
+        });
+
+        return y;
+      });
+    }
+
+    if (projects.length) {
+      drawMainSection("Projeler", (y) => {
+        projects.forEach((item) => {
+          y = entry(
+            item.name,
+            [clean(item.role), clean(item.date)].filter(Boolean).join(" | "),
+            item.description,
+            mainX,
+            y,
+            mainWidth
+          );
+        });
+
+        return y;
+      });
+    }
+
+    if (activities.length) {
+      drawMainSection("Kulüp ve Etkinlikler", (y) => {
+        activities.forEach((item) => {
+          y = entry(
+            item.name,
+            [clean(item.role), clean(item.date)].filter(Boolean).join(" | "),
+            item.description,
+            mainX,
+            y,
+            mainWidth
+          );
+        });
+
+        return y;
+      });
+    }
+
+    if (certificates.length) {
+      drawMainSection("Sertifikalar", (y) => {
+        certificates.forEach((item) => {
+          y = entry(
+            item.name,
+            [clean(item.issuer), clean(item.date)].filter(Boolean).join(" | "),
+            "",
+            mainX,
+            y,
+            mainWidth
+          );
+        });
+
+        return y;
+      });
+    }
+
+    if (!isModern && !isCorporate && skills.length) {
+      drawMainSection("Yetenekler", (y) =>
+        addText(skills.join("   •   "), mainX, y, mainWidth, sizes.body)
+      );
+    }
+
+    if (!isModern && !isCorporate && languages.length) {
+      drawMainSection("Diller", (y) =>
+        addText(
+          languages
+            .map((item) =>
+              `${clean(item.name)}${item.level ? ` (${clean(item.level)})` : ""}`
+            )
+            .join("   •   "),
+          mainX,
+          y,
+          mainWidth,
+          sizes.body
+        )
+      );
+    }
+
+    // --------------------------------------------------
+    // SAYFA NUMARALARI
+    // --------------------------------------------------
+
+    const pages = doc.bufferedPageRange();
+
+    for (
+      let pageIndex = pages.start;
+      pageIndex < pages.start + pages.count;
+      pageIndex++
+    ) {
+      doc.switchToPage(pageIndex);
+
+      doc.font("CV-Regular")
+        .fontSize(8)
+        .fillColor(theme.muted)
+        .text(
+          `${pageIndex + 1} / ${pages.count}`,
+          M,
+          H - 28,
+          {
+            width: usableWidth,
+            align: "right",
+          }
+        );
+    }
+
+    doc.end();
+  } catch (error) {
+    console.error("PDF oluşturma hatası:", error);
+
+    if (!res.headersSent) {
+      res.status(500).json({
+        error: error.message || "PDF oluşturulurken bir hata oluştu.",
+      });
+    } else if (doc) {
+      doc.destroy(error);
+    } else {
+      res.end();
+    }
   }
-);
+});
 
 // --------------------------------------------------
 // API KONTROLÜ
@@ -1798,12 +1681,9 @@ app.get("*", (req, res, next) => {
     return next();
   }
 
-  res.sendFile(
-    path.join(distPath, "index.html"),
-    (err) => {
-      if (err) next(err);
-    }
-  );
+  res.sendFile(path.join(distPath, "index.html"), (err) => {
+    if (err) next(err);
+  });
 });
 
 // --------------------------------------------------
