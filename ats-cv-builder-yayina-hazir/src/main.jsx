@@ -157,7 +157,6 @@ function CVSection({ title, children, className = "" }) {
   );
 }
 
-/* Fotoğrafı PDF için kırpılmış bir JPG'ye dönüştürür. */
 function createCroppedPhoto(dataUrl, zoom, horizontal, vertical) {
   return new Promise((resolve, reject) => {
     if (!dataUrl) return resolve(null);
@@ -224,6 +223,23 @@ function CVBuilder() {
   const [fontSizes, setFontSizes] = useState(defaultFontSizes);
   const [skillsText, setSkillsText] = useState(initial.skills.join(", "));
   const [template, setTemplate] = useState("modern");
+
+  // Koyu / açık tema tercihi
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem("cvstudio-theme") || "light";
+    } catch {
+      return "light";
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("cvstudio-theme", theme);
+    } catch {
+      // Tarayıcı depolaması kullanılamazsa uygulama çalışmaya devam eder.
+    }
+  }, [theme]);
 
   const [photo, setPhoto] = useState("");
   const [photoZoom, setPhotoZoom] = useState(1);
@@ -678,13 +694,24 @@ function CVBuilder() {
   };
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={theme}>
       <header className="topbar">
         <a className="brand" href="#">
           <span className="brand-mark">C</span> cv<span>studio</span>
         </a>
         <div className="top-actions">
           <span className="secure"><i /> Otomatik önizleme</span>
+
+          <button
+            type="button"
+            className="mode-option theme-toggle"
+            onClick={() => setTheme(current => current === "dark" ? "light" : "dark")}
+            aria-label={theme === "dark" ? "Açık moda geç" : "Koyu moda geç"}
+            title={theme === "dark" ? "Açık moda geç" : "Koyu moda geç"}
+          >
+            {theme === "dark" ? "☀️ Açık mod" : "🌙 Koyu mod"}
+          </button>
+
           <button className="primary" onClick={downloadPDF} disabled={busy}>
             {busy ? "Hazırlanıyor…" : "↓ PDF indir"}
           </button>
