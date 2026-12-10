@@ -213,7 +213,51 @@ async function findCodeByDevice(deviceHash) {
   return rows[0] || null;
 }
 
+// --------------------------------------------------
+// KORUMALI API ERİŞİM KONTROLÜ
+// ÖNEMLİ: Fonksiyon bildirim olarak tanımlandı.
+// Böylece aşağıdaki rotalardan önce kullanılabilir.
+// --------------------------------------------------
+
+async function requireAccess(req, res, next) {
+  try {
+    if (!hasSupabaseConfig) {
+      return res.status(503).json({
+        error: "Erişim sistemi kullanılamıyor.",
+      });
+    }
+
+    const token = getCookie(req, COOKIE_NAME);
+
+    if (!token || !/^[a-f0-9]{64}$/i.test(token)) {
+      return res.status(401).json({
+        error: "Devam etmek için erişim koduyla giriş yap.",
+      });
+    }
+
+    const deviceHash = sha256(token);
+    const access = await findCodeByDevice(deviceHash);
+
+    if (!access) {
+      return res.status(403).json({
+        error: "Erişimin yok veya kodun iptal edilmiş.",
+      });
+    }
+
+    next();
+  } catch (error) {
+    console.error("Yetki kontrolü:", error.message);
+
+    res.status(503).json({
+      error: "Erişim kontrolü yapılamadı.",
+    });
+  }
+}
+
+// --------------------------------------------------
 // GİRİŞ DURUMU
+// --------------------------------------------------
+
 app.get("/api/access/status", async (req, res) => {
   try {
     const token = getDeviceToken(req, res);
@@ -241,7 +285,10 @@ app.get("/api/access/status", async (req, res) => {
   }
 });
 
+// --------------------------------------------------
 // ERİŞİM KODUYLA GİRİŞ
+// --------------------------------------------------
+
 app.post("/api/access/login", rateLimit, async (req, res) => {
   try {
     if (!hasSupabaseConfig) {
@@ -435,7 +482,10 @@ app.get(
   }
 );
 
+// --------------------------------------------------
 // KOD İPTAL ET
+// --------------------------------------------------
+
 app.post(
   "/api/admin/codes/:id/revoke",
   rateLimit,
@@ -478,7 +528,10 @@ app.post(
   }
 );
 
+// --------------------------------------------------
 // TARAYICI BAĞLANTISINI SIFIRLA
+// --------------------------------------------------
+
 app.post(
   "/api/admin/codes/:id/reset",
   rateLimit,
@@ -659,45 +712,6 @@ app.patch(
     }
   }
 );
-
-// --------------------------------------------------
-// KORUMALI API KONTROLÜ
-// --------------------------------------------------
-
-const requireAccess = async (req, res, next) => {
-  try {
-    if (!hasSupabaseConfig) {
-      return res.status(503).json({
-        error: "Erişim sistemi kullanılamıyor.",
-      });
-    }
-
-    const token = getCookie(req, COOKIE_NAME);
-
-    if (!token || !/^[a-f0-9]{64}$/i.test(token)) {
-      return res.status(401).json({
-        error: "Devam etmek için erişim koduyla giriş yap.",
-      });
-    }
-
-    const deviceHash = sha256(token);
-    const access = await findCodeByDevice(deviceHash);
-
-    if (!access) {
-      return res.status(403).json({
-        error: "Erişimin yok veya kodun iptal edilmiş.",
-      });
-    }
-
-    next();
-  } catch (error) {
-    console.error("Yetki kontrolü:", error.message);
-
-    res.status(503).json({
-      error: "Erişim kontrolü yapılamadı.",
-    });
-  }
-};
 
 // --------------------------------------------------
 // ÜCRETSİZ METİN DÜZENLEME
@@ -1292,4 +1306,3 @@ app.listen(port, () => {
     console.warn("UYARI: Supabase ortam değişkenleri eksik.");
   }
 });
-
